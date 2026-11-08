@@ -6,7 +6,7 @@
 export const CHEMINS_PUBLICS = ['/confidentialite', '/conditions'] as const;
 export type CheminPublic = (typeof CHEMINS_PUBLICS)[number];
 
-export const MISE_A_JOUR = '2 novembre 2026';
+export const MISE_A_JOUR = '8 novembre 2026';
 
 function echapper(t: string): string {
   return t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -106,6 +106,27 @@ requirements.</p>
 <p>L’autorisation peut être retirée à tout moment sur
 <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a> ; Focus
 cesse alors toute écriture dans l’agenda.</p>
+
+<h2>Google Drive (application « rclone PC »)</h2>
+<p>L’auteur utilise aussi une seconde application Google, distincte de Focus et nommée
+« rclone PC », pour une seule chose : <strong>monter son propre Google Drive</strong> comme un dossier
+sur son ordinateur personnel, avec le logiciel libre <a href="https://rclone.org">rclone</a>. Comme
+Focus, elle n’a qu’un utilisateur, son auteur.</p>
+<ul>
+<li><strong>Autorisations demandées</strong> : <code>https://www.googleapis.com/auth/drive</code>,
+<code>https://www.googleapis.com/auth/docs</code> et
+<code>https://www.googleapis.com/auth/drive.metadata.readonly</code>, nécessaires pour lister, lire,
+écrire et supprimer ses fichiers depuis l’ordinateur.</li>
+<li><strong>Où vont les données</strong> : uniquement entre Google Drive et l’ordinateur de
+l’utilisateur (copie locale temporaire). Elles ne passent pas par Focus, ni par aucun serveur.</li>
+<li><strong>Jeton d’accès</strong> : stocké seulement sur cet ordinateur, dans une configuration
+chiffrée.</li>
+<li>Aucune donnée n’est vendue, partagée, ni utilisée pour de la publicité ; ces données ne servent
+qu’à cette synchronisation, dans le respect des exigences « Limited Use » de la
+Google API Services User Data Policy citée ci-dessus.</li>
+</ul>
+<p>Cette autorisation se retire aussi sur
+<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
 
 <h2>Conservation et suppression</h2>
 <p>Les données restent dans la base tant que l’outil sert ; l’utilisateur, seul détenteur de
