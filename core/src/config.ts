@@ -16,6 +16,7 @@ import type {
   Priorite,
   ResultatValidation,
   Routine,
+  SurchargeEngagement,
   TypeMesure,
 } from './types';
 import { TYPES_DE_MESURE } from './types';
@@ -266,6 +267,7 @@ const schemaMode = z.strictObject({
 
 const schemaJour = z.strictObject({
   engagements: listeIds.optional(),
+  surcharges: z.record(z.string(), schemaSurcharge).optional(),
   parametres: parametresParMode.optional(),
   conditions_en_plus: z.record(z.string(), z.array(condition).min(1)).optional(),
   retirer: listeIds.min(1).optional(),
@@ -375,7 +377,7 @@ function sansIndefinis<T extends object>(objet: T): T {
   return Object.fromEntries(Object.entries(objet).filter(([, v]) => v !== undefined)) as T;
 }
 
-function normaliserSurcharge(s: SurchargeBrute): Partial<Engagement> | { sansHeure: true; obligatoire?: boolean } {
+function normaliserSurcharge(s: SurchargeBrute): SurchargeEngagement {
   if (s.heure === 'libre') return sansIndefinis({ sansHeure: true as const, obligatoire: s.obligatoire });
   return sansIndefinis({
     heure: s.heure,
@@ -388,6 +390,7 @@ function normaliserSurcharge(s: SurchargeBrute): Partial<Engagement> | { sansHeu
 function normaliserJour(j: JourBrut): JourRoutine {
   return sansIndefinis({
     engagements: j.engagements,
+    surcharges: j.surcharges && surTout(j.surcharges, normaliserSurcharge),
     parametres: j.parametres,
     conditionsEnPlus: j.conditions_en_plus,
     retirer: j.retirer,
@@ -633,6 +636,11 @@ function verifierRoutine(c: Config, nom: string, r: Routine, signaler: Signaler)
     jour.engagements?.forEach((e, i) => {
       if (!c.engagements[e]) signaler([...cheminJour, 'engagements', i], inconnu('engagement inconnu', e, Object.keys(c.engagements)));
     });
+    for (const e of Object.keys(jour.surcharges ?? {})) {
+      const chemin = [...cheminJour, 'surcharges', e];
+      if (!c.engagements[e]) signaler(chemin, inconnu('engagement inconnu', e, Object.keys(c.engagements)));
+      else if (!jour.engagements?.includes(e)) signaler(chemin, `« ${e} » n'est pas dans les engagements du ${j} : une surcharge ne l'ajoute pas`);
+    }
     jour.retirer?.forEach((m, i) => {
       if (!modes.includes(m)) signaler([...cheminJour, 'retirer', i], inconnu(`mode absent de la routine ${nom}`, m, modes));
     });
@@ -743,7 +751,7 @@ const CLES_CONNUES = [
   'engagements', 'heure', 'preparation', 'reveil', 'obligatoire', 'apps', 'nom', 'domaines', 'iphone',
   'groupes', 'appareils', 'type', 'comptes_de_travail', 'modes', 'quand', 'effets', 'bloque', 'sauf',
   'verrouiller_session', 'fermer_comptes_hors_travail', 'sessions', 'parametres', 'routines', 'fuseau', 'jours',
-  'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim', 'conditions_en_plus', 'retirer', 'routine_par_defaut',
+  'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim', 'conditions_en_plus', 'surcharges', 'retirer', 'routine_par_defaut',
   'calendrier', 'routine', 'du', 'au', 'todoist', 'etiquette_planning', 'etiquette_recap', 'recap_tolerance_jours',
   'prioritaires', 'etiquettes_exclues', 'prix_du_report', 'par_report', 'plafond', 'commentaire_min', 'deadline',
   'reports_max', 'jours_minimum', 'plafond_quotidien', 'plafonds_apps', 'temps_actif', 'marge', 'exemptions', 'app', 'attentes_s', 'delai_nouvelle_tache',

@@ -89,8 +89,13 @@ export interface Mode {
   parametres?: Record<string, string>;
 }
 
+/** Surcharge d'un engagement par une routine ou un jour ; `sansHeure` : `heure: libre`. */
+export type SurchargeEngagement = Partial<Engagement> | { sansHeure: true; obligatoire?: boolean };
+
 export interface JourRoutine {
   engagements?: string[];
+  /** Surcharge de l'horaire d'un engagement de ce jour (02/12 : cours à 07:30 le mardi), après celle de la routine. */
+  surcharges?: Record<string, SurchargeEngagement>;
   parametres?: Record<string, Record<string, string>>;
   conditionsEnPlus?: Record<string, Condition[]>;
   retirer?: string[];
@@ -100,7 +105,7 @@ export interface Routine {
   fuseau: string;
   modes: string[];
   reveilLibre?: HeureLocale;
-  engagements?: Record<string, Partial<Engagement> | { sansHeure: true; obligatoire?: boolean }>;
+  engagements?: Record<string, SurchargeEngagement>;
   parametres?: Record<string, Record<string, string>>;
   jours: Partial<Record<JourSemaine, JourRoutine>>;
 }

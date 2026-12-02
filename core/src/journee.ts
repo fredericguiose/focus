@@ -13,6 +13,7 @@ import type {
   Journee,
   JourSemaine,
   Routine,
+  SurchargeEngagement,
 } from './types';
 import { resoudreExpression } from './expressions';
 import { prixDuReport } from './report';
@@ -72,11 +73,8 @@ export function parametresDuMode(config: Config, routine: Routine, mode: string,
 
 // ─── Engagements ──────────────────────────────────────────────────────────────
 
-/** Engagement de la config, surchargé par la routine. Une surcharge horaire remplace l'horaire. */
-export function engagementEffectif(config: Config, routine: Routine, id: string): Engagement | undefined {
-  const base = config.engagements[id];
-  if (!base) return undefined;
-  const surcharge = routine.engagements?.[id];
+/** Applique une surcharge (routine ou jour). Une surcharge horaire remplace l'horaire. */
+function surcharger(base: Engagement, surcharge: SurchargeEngagement | undefined): Engagement {
   if (!surcharge) return base;
   if ('sansHeure' in surcharge) {
     return sansIndefinis({ obligatoire: surcharge.obligatoire ?? base.obligatoire, verification: base.verification });
@@ -88,6 +86,17 @@ export function engagementEffectif(config: Config, routine: Routine, id: string)
     if (surcharge.reveil === undefined) delete fusion.reveil;
   }
   return fusion;
+}
+
+/**
+ * Engagement de la config, surchargé par la routine, puis par le jour de la semaine s'il est
+ * donné (`routines.<r>.jours.<j>.surcharges`, 02/12 : cours à 07:30 le mardi, 09:30 le mercredi).
+ */
+export function engagementEffectif(config: Config, routine: Routine, id: string, jour?: JourSemaine): Engagement | undefined {
+  const base = config.engagements[id];
+  if (!base) return undefined;
+  const parRoutine = surcharger(base, routine.engagements?.[id]);
+  return jour === undefined ? parRoutine : surcharger(parRoutine, routine.jours[jour]?.surcharges?.[id]);
 }
 
 function reveilDe(e: { reveil?: string; heure?: string; preparationMin?: number }): number | undefined {
@@ -119,8 +128,9 @@ export function nuitDe(demande: DemandeException): DateLocale {
 
 export function engagementsDuJour(contexte: Contexte, date: DateLocale): EngagementDuJour[] {
   const { routine } = routineDuJour(contexte.config, date);
-  let liste: EngagementDuJour[] = (routine.jours[jourSemaine(date)]?.engagements ?? []).map((id) => {
-    const e = engagementEffectif(contexte.config, routine, id)!;
+  const jour = jourSemaine(date);
+  let liste: EngagementDuJour[] = (routine.jours[jour]?.engagements ?? []).map((id) => {
+    const e = engagementEffectif(contexte.config, routine, id, jour)!;
     return sansIndefinis({
       id,
       reveilMin: reveilDe(e),

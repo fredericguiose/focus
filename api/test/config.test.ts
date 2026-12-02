@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Horloge, MARDI, client, creerJeton, exempleYaml } from './aides';
+import { Horloge, MARDI, client, creerJeton, exempleYaml, remplacer } from './aides';
 
 describe('POST /v1/config', () => {
   const api = client(Horloge.a(MARDI.matin));
@@ -55,5 +55,21 @@ describe('POST /v1/config', () => {
     expect((await api.post('/v1/config', jeton, { commit: 'x' })).corps.erreur).toBe('requete_invalide');
     expect((await api.post('/v1/config', jeton, { yaml: exempleYaml })).statut).toBe(400);
     expect((await api.post('/v1/config', jeton, [1])).statut).toBe(400);
+  });
+});
+
+describe('surcharge d\'un engagement par jour (02/12), de la config reçue au statut', () => {
+  const api = client(Horloge.a(MARDI.matin));
+
+  it('mercredi : sport à 06:45 au lieu de 06:00 ; engagements de demain et lever suivent', async () => {
+    const jeton = await creerJeton('config', 'actions');
+    const web = await creerJeton('interface', 'web');
+    const yaml = remplacer(exempleYaml, 'mer: { engagements: [sport, travail] }', 'mer: { engagements: [sport, travail], surcharges: { sport: { heure: "06:45" } } }');
+    expect((await api.post('/v1/config', jeton, { yaml, commit: 'eee5555' })).statut).toBe(201);
+    const r = await api.get('/v1/statut', web);
+    const sport = r.corps.engagements_demain.find((e: { id: string }) => e.id === 'sport');
+    expect(sport.heure).toBe('2026-11-04T05:45:00Z'); // 06:45 locale (UTC+1)
+    expect(sport.reveil).toBe('2026-11-04T05:15:00Z'); // préparation 30 min de la config
+    expect(r.corps.journee.lever_suivant).toBe('2026-11-04T05:15:00Z');
   });
 });

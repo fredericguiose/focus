@@ -18,6 +18,13 @@ export const MARDI = {
   coucher: '2026-11-03T20:30:00Z',
 };
 
+/** Remplace un passage qui doit exister une seule fois (sinon le test serait faux en silence). */
+export function remplacer(yaml: string, ancien: string, nouveau: string): string {
+  const morceaux = yaml.split(ancien);
+  if (morceaux.length !== 2) throw new Error(`« ${ancien} » apparaît ${morceaux.length - 1} fois dans le YAML`);
+  return morceaux.join(nouveau);
+}
+
 export function configExemple(): Config {
   const r = moteur.validerConfig(exempleYaml);
   if (!r.ok) throw new Error(`exemple.yaml invalide : ${r.erreurs.join(' ; ')}`);

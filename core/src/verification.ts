@@ -35,7 +35,7 @@ export function verifierEngagements(contexte: Contexte, mesures: Mesure[], du: D
       const type = config.engagements[id]?.verification?.mesure;
       if (!type) continue;
       const fait = mesures.some((m) => m.type === type && dateLocale(lireInstant(m.debut), routine.fuseau) === date);
-      const obligatoire = engagementEffectif(config, routine, id)?.obligatoire ?? true;
+      const obligatoire = engagementEffectif(config, routine, id, jourSemaine(date))?.obligatoire ?? true;
       const retire = retires.has(id);
       let statut: StatutEngagement;
       if (fait) statut = 'fait';

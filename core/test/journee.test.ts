@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { engagementsPrevus, journee, journeeCourante } from '../src/journee';
-import { contexte, exception } from './aides';
+import { lireConfig } from '../src/config';
+import { contexte, EXEMPLE, exception, remplacer } from './aides';
 
 // Routine « semaine » de l'exemple (Europe/Paris), calculée à la main :
 // sport 06:00 − 30 min = réveil 05:30 ; travail réveil 06:30 ; réveil libre 07:00 ; cible 8 h.
@@ -155,5 +156,35 @@ describe('engagementsPrevus', () => {
 
   it('jour sans engagement : liste vide', () => {
     expect(engagementsPrevus(ctx, '2026-11-07')).toEqual([]);
+  });
+});
+
+describe('surcharge d\'un engagement par jour de la semaine (02/12)', () => {
+  // Lundi : sport à 06:30 au lieu de 06:00 (préparation 30 min gardée) → réveil 06:00 ; le travail
+  // (réveil 06:30) ne change pas. Les autres jours gardent l'heure de la config.
+  const config = lireConfig(
+    remplacer(EXEMPLE, 'lun: { engagements: [sport, travail] }', 'lun: { engagements: [sport, travail], surcharges: { sport: { heure: "06:30" } } }'),
+  );
+  const ctx = contexte('2026-11-02T12:00:00Z', { config });
+
+  it('le lever du jour suit l\'heure surchargée', () => {
+    expect(journee(ctx, '2026-11-02').lever).toBe('2026-11-02T05:00:00Z'); // 06:00 locale
+    expect(journee(ctx, '2026-11-04').lever).toBe('2026-11-04T04:30:00Z'); // mercredi : 05:30, inchangé
+  });
+
+  it('engagements prévus : heure et réveil surchargés, préparation de la config conservée', () => {
+    const sport = engagementsPrevus(ctx, '2026-11-02').find((e) => e.id === 'sport')!;
+    expect(sport.heure).toBe('2026-11-02T05:30:00Z');
+    expect(sport.reveil).toBe('2026-11-02T05:00:00Z');
+    expect(engagementsPrevus(ctx, '2026-11-04').find((e) => e.id === 'sport')!.heure).toBe('2026-11-04T05:00:00Z');
+  });
+
+  it('un réveil donné directement remplace l\'heure de la config', () => {
+    const c = lireConfig(
+      remplacer(EXEMPLE, 'lun: { engagements: [sport, travail] }', 'lun: { engagements: [sport, travail], surcharges: { sport: { reveil: "06:15" } } }'),
+    );
+    const sport = engagementsPrevus(contexte('2026-11-02T12:00:00Z', { config: c }), '2026-11-02').find((e) => e.id === 'sport')!;
+    expect(sport.heure).toBeNull();
+    expect(sport.reveil).toBe('2026-11-02T05:15:00Z');
   });
 });

@@ -162,6 +162,16 @@ describe('validerConfig — références inconnues', () => {
     ]);
   });
 
+  it('surcharge d\'un jour (02/12) : engagement connu et prévu ce jour-là', () => {
+    expect(erreurs(remplacer(EXEMPLE, 'mar: { engagements: [travail] }', 'mar: { engagements: [travail], surcharges: { sprot: { heure: "07:30" } } }'))).toEqual([
+      'routines.semaine.jours.mar.surcharges.sprot : engagement inconnu « sprot » (vouliez-vous dire « sport » ?)',
+    ]);
+    expect(erreurs(remplacer(EXEMPLE, 'mar: { engagements: [travail] }', 'mar: { engagements: [travail], surcharges: { sport: { heure: "07:30" } } }'))).toEqual([
+      "routines.semaine.jours.mar.surcharges.sport : « sport » n'est pas dans les engagements du mar : une surcharge ne l'ajoute pas",
+    ]);
+    expect(erreurs(remplacer(EXEMPLE, 'mar: { engagements: [travail] }', 'mar: { engagements: [travail], surcharges: { travail: { heure: "7h30" } } }'))).toHaveLength(1);
+  });
+
   it('type de mesure inconnu dans une vérification', () => {
     expect(erreurs(remplacer(EXEMPLE, 'verification: { mesure: seance }', 'verification: { mesure: seances }'))).toEqual([
       'engagements.sport.verification.mesure : type de mesure inconnu « seances » (vouliez-vous dire « seance » ?)',
@@ -272,6 +282,12 @@ describe('validerConfig — formes et valeurs', () => {
     if (!r.ok) throw new Error(r.erreurs.join('\n'));
     expect(r.config.engagements.travail).toEqual({ reveil: '06:30', obligatoire: false });
     expect(erreurs(remplacer(EXEMPLE, 'obligatoire: false } }', 'obligatoire: non } }'))).toHaveLength(1);
+  });
+
+  it('surcharge d\'un jour : normalisée comme celle d\'une routine (préparation en minutes)', () => {
+    const r = validerConfig(remplacer(EXEMPLE, 'mar: { engagements: [travail] }', 'mar: { engagements: [travail], surcharges: { travail: { heure: "07:30", preparation: "1h" } } }'));
+    if (!r.ok) throw new Error(r.erreurs.join('\n'));
+    expect(r.config.routines.semaine!.jours.mar).toEqual({ engagements: ['travail'], surcharges: { travail: { heure: '07:30', preparationMin: 60 } } });
   });
 
   it('heure: libre ne se combine pas (sauf avec obligatoire)', () => {

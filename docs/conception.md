@@ -75,6 +75,10 @@ engagements:
 - Une routine peut surcharger un engagement : `heure`, `preparation`, `reveil`, `obligatoire` ;
   `heure: libre` (engagement sans heure ce jour-là) ne se combine qu'avec `obligatoire`, ex.
   `engagements: { salle: { heure: libre, obligatoire: false } }` pour les vacances.
+- Un **jour** de la routine peut à son tour surcharger un engagement qu'il prévoit (02/12), avec
+  les mêmes champs : `jours: { mar: { engagements: [salle, cours], surcharges: { cours: { heure:
+  "07:30" } } } }`. Couches : config → routine → jour. Surcharger un engagement absent de la
+  liste du jour est refusé (une surcharge n'ajoute rien).
 
 ### 2.4 Catalogue, groupes, appareils
 ```yaml
