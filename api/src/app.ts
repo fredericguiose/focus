@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { gardeAcces, horsHoteApi } from './acces';
 import { enregistrerActivite } from './activite';
 import { actualiser } from './actualiser';
+import { aiguillage } from './aiguillage';
 import { TOUS, exigerJeton } from './auth';
 import { invaliderTout } from './cache';
 import { recevoirConfig, versionActive } from './config';
@@ -79,6 +80,9 @@ export function creerApp(deps: Dependances) {
     return c.json(await deconnecterGoogle(c.env, deps, c.get('jeton').utilisateur));
   });
 
+  // Pour le hook de Claude Code (CDC §17) : la part du statut utile à l'aiguillage, lisible avec un
+  // jeton d'appareil (jeton « claude_code »). Même calcul et même cache que /v1/statut.
+  app.get('/v1/aiguillage', interfaceOuAppareil, async (c) => c.json(aiguillage(await statut(deps, c.env.DB, c.get('jeton')))));
   app.get('/v1/taches', interfaceOuAppareil, async (c) => c.json(await tachesEligibles(deps, c.env.DB, c.get('jeton'))));
 
   app.get('/v1/blocage', interfaceOuAppareil, async (c) =>
