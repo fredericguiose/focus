@@ -354,6 +354,13 @@ describe('Cloudflare Access', () => {
       }
     });
 
+    it('jeton claude_code : exceptions accessibles sur l’hôte de l’API (pilotage par Claude, 02/12)', async () => {
+      const claude = await creerJeton('appareil', 'claude_code', 'pc_linux');
+      const corps = { type: 'retire', date: '2026-11-04', engagement: 'sport', raison: 'Séance retirée par Claude à la demande de Frédéric, test de la route sur l’hôte API.' };
+      expect((await requete(API, '/v1/exceptions/prix', { jeton: claude, methode: 'POST', corps })).statut).toBe(200);
+      expect((await requete(API, '/v1/exceptions', { jeton: claude, methode: 'POST', corps })).statut).toBe(201);
+    });
+
     it('jeton d’interface refusé sur les routes partagées : 403', async () => {
       for (const chemin of ['/v1/taches', '/v1/blocage?appareil=pc_linux&domaine=x.com', '/v1/config/version']) {
         const r = await requete(API, chemin, { jeton: jetons.web });

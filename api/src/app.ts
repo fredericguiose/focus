@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { gardeAcces, horsHoteApi } from './acces';
 import { enregistrerActivite } from './activite';
 import { actualiser } from './actualiser';
@@ -17,12 +17,36 @@ import { CHEMINS_PUBLICS, pagePublique } from './pages-publiques';
 import { lireCorps } from './validation';
 
 /** Fabrique de l'app HTTP : le moteur, l'horloge et Todoist sont injectés. */
+/** Nom du jeton d'appareil de Claude Code (hook et MCP local). */
+export const NOM_JETON_CLAUDE = 'claude_code';
+
 export function creerApp(deps: Dependances) {
   const app = new Hono<EnvApp>();
   const appareil = exigerJeton(deps, 'appareil');
   // Route réservée au jeton d'interface : 404 sur l'hôte de l'API (src/acces.ts).
   const interfaceSeule = [horsHoteApi, exigerJeton(deps, 'interface')] as const;
   const interfaceOuAppareil = exigerJeton(deps, 'interface', 'appareil');
+  // Pilotage par Claude Code (CDC §17, 02/12) : routes d'interface ouvertes, sur l'hôte de l'API,
+  // au seul jeton d'appareil « claude_code ». Hôte web : comme avant (interface). Hôte de l'API :
+  // tout autre jeton reçoit 404 (route inconnue pour lui), comme les routes d'interface.
+  const jetonInterfaceOuAppareil = exigerJeton(deps, 'interface', 'appareil');
+  const interfaceOuClaude: MiddlewareHandler<EnvApp> = async (c, suite) => {
+    try {
+      await jetonInterfaceOuAppareil(c, async () => {});
+    } catch (e) {
+      // Jeton d'interface sur l'hôte de l'API : la route n'existe pas pour lui (comme horsHoteApi).
+      if (e instanceof ErreurApi && e.statut === 403 && c.get('hote') === 'api') {
+        throw new ErreurApi(404, 'introuvable', "Point d'entrée inconnu.");
+      }
+      throw e;
+    }
+    const j = c.get('jeton');
+    if (j.typeJeton === 'appareil' && j.nom !== NOM_JETON_CLAUDE) {
+      if (c.get('hote') === 'api') throw new ErreurApi(404, 'introuvable', "Point d'entrée inconnu.");
+      throw new ErreurApi(403, 'jeton_non_autorise', 'Route réservée à l’interface et au jeton claude_code.');
+    }
+    await suite();
+  };
 
   // Avant tout le reste, fichiers statiques compris : hôte, et JWT Access sur l'hôte web.
   app.use('*', gardeAcces(deps));
@@ -111,11 +135,11 @@ export function creerApp(deps: Dependances) {
     c.json({ session: await fermerSession(deps, c.env.DB, c.get('jeton'), c.req.param('id')) }),
   );
 
-  app.post('/v1/exceptions/prix', ...interfaceSeule, async (c) =>
+  app.post('/v1/exceptions/prix', interfaceOuClaude, async (c) =>
     c.json(await apercuException(deps, c.env.DB, c.get('jeton'), await lireCorps(c))),
   );
 
-  app.post('/v1/exceptions', ...interfaceSeule, async (c) =>
+  app.post('/v1/exceptions', interfaceOuClaude, async (c) =>
     c.json(await enregistrerException(deps, c.env.DB, c.get('jeton'), await lireCorps(c)), 201),
   );
 

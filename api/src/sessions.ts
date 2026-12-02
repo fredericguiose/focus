@@ -302,6 +302,8 @@ function insererQuestion(db: D1Database, utilisateur: string, sessionId: string,
 
 /** Un jeton appareil n'agit que sur ses propres sessions ; un jeton interface, sur toutes. */
 export function appareilAutorise(jeton: JetonAuthentifie, appareil: string): void {
+  // Le jeton « claude_code » (type pc_linux) agit pour le PC sur lequel tourne Claude Code (02/12).
+  if (jeton.typeJeton === 'appareil' && jeton.nom === 'claude_code' && appareil === jeton.typeAppareil) return;
   if (jeton.typeJeton === 'appareil' && jeton.nom !== appareil) {
     throw new ErreurApi(403, 'appareil_non_autorise', `Ce jeton appartient à « ${jeton.nom} », pas à « ${appareil} ».`);
   }
