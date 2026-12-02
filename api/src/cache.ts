@@ -11,6 +11,8 @@ export const DUREE_CACHE_S = 60;
 export const CLES_CALCUL = {
   statut: 'statut',
   planning: (appareil: string) => `planning:${appareil}`,
+  taches: 'taches',
+  blocage: (appareil: string, cible: string) => `blocage:${appareil}:${cible}`,
 } as const;
 
 /** Ligne témoin : un compteur augmenté à chaque invalidation (jamais effacé avec les résultats). */

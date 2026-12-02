@@ -85,10 +85,26 @@ async function garde<T extends { heure_serveur: string }>(
   cle: string,
   calculer: (maintenant: Date) => Promise<{ valeur: T; bascule: number }>,
 ): Promise<T> {
+  const valeur = await gardeBrut(deps, db, utilisateur, cle, calculer);
+  return { ...valeur, heure_serveur: versInstant(deps.maintenant()) };
+}
+
+/**
+ * Même cache que `garde`, pour une réponse sans `heure_serveur` (tâches, blocage). Ces routes
+ * refaisaient contexte + moteur à chaque appel : 11 à 60 ms de CPU mesurés le 02/12 en
+ * production, au-delà des 10 ms du plan gratuit (CDC §17, limite CPU).
+ */
+async function gardeBrut<T>(
+  deps: Dependances,
+  db: D1Database,
+  utilisateur: string,
+  cle: string,
+  calculer: (maintenant: Date) => Promise<{ valeur: T; bascule: number }>,
+): Promise<T> {
   const maintenant = deps.maintenant();
   if (!deps.cacheCalculs) return (await calculer(maintenant)).valeur;
   const lu = await lireCalcul<T>(db, utilisateur, cle, maintenant);
-  if (lu.valeur) return { ...lu.valeur, heure_serveur: versInstant(maintenant) };
+  if (lu.valeur) return lu.valeur;
   const { valeur, bascule } = await calculer(maintenant);
   await ecrireCalcul(db, utilisateur, cle, lu.generation, valeur, maintenant, bascule);
   return valeur;
@@ -490,8 +506,14 @@ export function vueTodoist(config: Config, dernierChangement: string, verif: { v
 
 const RANG_PRIORITE = { p1: 1, p2: 2, p3: 3, p4: 4 } as const;
 
-export async function tachesEligibles(deps: Dependances, db: D1Database, jeton: JetonAuthentifie) {
-  const maintenant = deps.maintenant();
+export function tachesEligibles(deps: Dependances, db: D1Database, jeton: JetonAuthentifie) {
+  return gardeBrut(deps, db, jeton.utilisateur, CLES_CALCUL.taches, async (maintenant) => {
+    const valeur = await calculerTachesEligibles(deps, db, jeton, maintenant);
+    return { valeur, bascule: prochainInstant(maintenant, valeur.taches.map((t) => t.eligible_le)) };
+  });
+}
+
+async function calculerTachesEligibles(deps: Dependances, db: D1Database, jeton: JetonAuthentifie, maintenant: Date) {
   const { contexte } = await chargerContexte(db, jeton.utilisateur, maintenant);
   const journee = deps.moteur.journeeCourante(contexte);
   const taches = tachesDuJour(contexte, journee)
@@ -512,24 +534,43 @@ export async function tachesEligibles(deps: Dependances, db: D1Database, jeton: 
 }
 
 /** Pour l'extension (et le téléphone) : pourquoi cette cible est bloquée, et par quelle app. */
-export async function raisonDuBlocage(
+export function raisonDuBlocage(
   deps: Dependances,
   db: D1Database,
   jeton: JetonAuthentifie,
   requete: { appareil?: string; domaine?: string; bundle?: string },
 ) {
-  const maintenant = deps.maintenant();
-  const { contexte } = await chargerContexte(db, jeton.utilisateur, maintenant);
   const appareil = requete.appareil ?? (jeton.typeJeton === 'appareil' ? jeton.nom : undefined);
   if (!appareil) throw requeteInvalide('Paramètre « appareil » manquant.', { champ: 'appareil' });
   appareilAutorise(jeton, appareil);
-  appareilDeLaConfig(contexte, appareil);
   const cible = (requete.domaine ?? requete.bundle ?? '').trim().toLowerCase();
   if (!cible) throw requeteInvalide('Paramètre « domaine » ou « bundle » manquant.');
+  const genre = requete.domaine ? 'domaine' : 'bundle';
+  return gardeBrut(deps, db, jeton.utilisateur, CLES_CALCUL.blocage(appareil, `${genre}:${cible}`), async (maintenant) => {
+    const valeur = await calculerBlocage(deps, db, jeton, maintenant, appareil, cible, genre === 'domaine');
+    const bascule = prochainInstant(
+      maintenant,
+      valeur.session ? [valeur.session.fin_au_plus_tard, valeur.session.question?.posee_a, valeur.session.question?.expire_a] : [],
+    );
+    return { valeur, bascule };
+  });
+}
+
+async function calculerBlocage(
+  deps: Dependances,
+  db: D1Database,
+  jeton: JetonAuthentifie,
+  maintenant: Date,
+  appareil: string,
+  cible: string,
+  parDomaine: boolean,
+) {
+  const { contexte } = await chargerContexte(db, jeton.utilisateur, maintenant);
+  appareilDeLaConfig(contexte, appareil);
 
   const { config } = contexte;
   const entrees = Object.entries(config.apps);
-  const trouvee = requete.domaine
+  const trouvee = parDomaine
     ? (entrees.find(([, a]) => a.domaines.includes(cible)) ??
       entrees.find(([, a]) => a.domaines.some((d) => cible.endsWith(`.${d}`))))
     : entrees.find(([, a]) => a.iphone?.toLowerCase() === cible);
