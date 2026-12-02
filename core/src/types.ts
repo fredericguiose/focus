@@ -259,18 +259,13 @@ export interface Exception {
 
 export interface FrictionFournie {
   raison?: string;
-  /** Plus exigée depuis le 02/12 (ignorée) ; gardée pour la web app, à retirer avec elle. */
-  phrase?: string;
 }
 
 export interface PrixException {
   admissible: boolean;
   motifRefus?: string;
-  /**
-   * 'raison' : tout desserrage d'un engagement obligatoire ou du coucher. 'raison_phrase' n'est
-   * plus produite depuis le 02/12 (plus de phrase) ; gardée pour la web app, à retirer avec elle.
-   */
-  friction: 'aucune' | 'raison' | 'raison_phrase';
+  /** 'raison' : tout desserrage d'un engagement obligatoire ou du coucher (02/12 : plus de phrase). */
+  friction: 'aucune' | 'raison';
   /** Vrai si seule la friction manque : tout le reste est admissible. */
   frictionManquante?: boolean;
   /**
@@ -336,6 +331,25 @@ export interface Journee {
   prixDuReportMin: number;
   detteNuitMin: number;
   decisionDeNuitPrise: boolean;
+}
+
+/**
+ * Ouverture de la soirée au prorata, détaillée pour l'affichage (02/12) : par condition `prorata`
+ * du mode qui porte `$ouverture` (dimanche : P1/P2 et retards), où on en est et ce que donnerait
+ * « rien de plus » ou « tout fait ». Instants déjà augmentés du prix du report et bornés au coucher.
+ */
+export interface DetailProrata {
+  taches: Prorata['taches'];
+  faites: number;
+  total: number;
+  /** Ouverture actuelle de cette condition (si rien de plus n'est fait). */
+  ouverture: Instant;
+  /** Ouverture si tout est fait (heure normale), hors bonus. */
+  siToutFait: Instant;
+  /** Ouverture si rien n'est fait. */
+  siRienFait: Instant;
+  /** Plancher du bonus (tout fait avant l'heure normale : dès la dernière cochée, pas avant) ; null sans bonus. */
+  bonusDes: Instant | null;
 }
 
 /** Engagement d'un jour, exceptions appliquées (un décalage garde l'origine `routine`). */
@@ -499,6 +513,8 @@ export interface Moteur {
   prixException(contexte: Contexte, demande: DemandeException, friction?: FrictionFournie): PrixException;
   /** Couchers repoussés (exceptions `coucher` qui reculent le coucher) des nuits de `du` à `au` incluses (02/12). */
   reportsDuCoucher(contexte: Contexte, du: DateLocale, au: DateLocale): ReportDuCoucher[];
+  /** Détail de l'ouverture au prorata de la journée (vide si la config n'a pas de prorata, 02/12). */
+  detailOuverture(contexte: Contexte, journee: Journee): DetailProrata[];
   /** Engagements vérifiables prévus de `du` à `au` (dates incluses) et leur statut (§3.8). */
   verifierEngagements(contexte: Contexte, mesures: Mesure[], du: DateLocale, au: DateLocale): EngagementVerifie[];
   /** Levers prévus et mesurés des jours finissant à `jusqua`, et leur écart (§3.1). */

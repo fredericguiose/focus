@@ -322,6 +322,25 @@ export interface ListeTachesBloquantes {
 export type TachesBloquantes = Partial<Record<'prioritaires' | 'retard', ListeTachesBloquantes>>;
 
 /** GET /v1/statut */
+/** Ouverture au prorata, par condition (dimanche : P1/P2 et retards). Instants report compris. */
+export interface ProrataSoiree {
+  taches: 'prioritaires' | 'retards';
+  faites: number;
+  total: number;
+  /** Ouverture actuelle de cette condition : si rien de plus n'est fait. */
+  ouverture: Instant;
+  si_tout_fait: Instant;
+  si_rien_fait: Instant;
+  /** Tout fait avant l'heure normale : dès la dernière cochée, pas avant ce plancher ; null sans bonus. */
+  bonus_des: Instant | null;
+}
+
+/** Ouverture de la soirée (02/12) : l'heure retenue (la plus tardive des conditions) et son détail. */
+export interface SoireeStatut {
+  ouverture: Instant;
+  prorata: ProrataSoiree[];
+}
+
 export interface ReportsCoucherSemaine {
   debut: DateLocale;
   fin: DateLocale;
@@ -378,6 +397,7 @@ export interface ReponseStatut {
   actions?: ActionsStatut;
   /** Couchers repoussés de la semaine (02/12) ; `alerte` au-delà de 2, pour le bilan. */
   reports_coucher_semaine?: ReportsCoucherSemaine;
+  soiree?: SoireeStatut;
   /** Engagements du jour courant (02/12) : retirer ou décaler avant leur heure. */
   engagements_du_jour?: EngagementDemain[];
   engagements_demain?: EngagementDemain[];

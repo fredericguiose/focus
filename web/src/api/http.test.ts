@@ -215,7 +215,7 @@ describe('format réel de l’API', () => {
     const prix = {
       admissible: false,
       motif_refus: 'Sommeil trop court.',
-      friction: 'raison_phrase',
+      friction: 'raison',
       resserre: false,
       coucher_avant: 'a',
       coucher_apres: 'b',
@@ -228,7 +228,7 @@ describe('format réel de l’API', () => {
     const api = creerApiHttp('j', '', recuperer);
     const resultat = await api.prixException({
       demande: { type: 'ajoute', date: '2026-11-04', libelle: 'Oral', heure: '08:00', preparationMin: 45 },
-      friction: { raison: 'r', phrase: 'p' },
+      friction: { raison: 'r' },
     });
     expect(JSON.parse(String(recuperer.mock.calls[0]?.[1]?.body))).toEqual({
       type: 'ajoute',
@@ -237,7 +237,6 @@ describe('format réel de l’API', () => {
       heure: '08:00',
       preparation_min: 45,
       raison: 'r',
-      phrase: 'p',
     });
     expect(resultat).toMatchObject({ admissible: false, motifRefus: 'Sommeil trop court.', detteApresMin: 60 });
     expect(resultat.frictionManquante).toBeUndefined();
@@ -338,6 +337,7 @@ describe('conversion du statut : aucun champ de l’API perdu', () => {
     phase: 'journee',
     actions: { je_vais_dormir: { disponible: true, motif: null }, decaler_coucher: { mode: 'raison', motif: null } },
     reports_coucher_semaine: { debut: '2026-11-01', fin: '2026-11-07', nombre: 0, alerte: false, reports: [] },
+    soiree: { ouverture: '2026-11-03T23:20:00Z', prorata: [] },
     engagements_du_jour: [],
     engagements_demain: [],
     aujourdhui: '2026-11-03',

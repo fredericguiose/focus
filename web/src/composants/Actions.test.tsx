@@ -5,7 +5,6 @@ import { creerApiSimulee } from '@/api/simule';
 import { CarteActions } from '@/composants/actions/CarteActions';
 import { DELAI_APERCU_MS } from '@/hooks/useApercuPrix';
 import { useStatut } from '@/hooks/useFocus';
-import { PHRASE_NUIT } from '@/lib/decisionNuit';
 import { avancer, rendreAvecFocus, vider } from '@/test/rendu';
 
 // Mardi 3 novembre à Paris : ouverture 19:50 (18:50Z), coucher 21:30 (20:30Z).
@@ -54,33 +53,35 @@ describe('actions selon la phase donnée par l’API', () => {
     expect(bouton(/Décaler le coucher/)?.textContent).toContain('décision de nuit');
   });
 
-  it('nuit : « Je vais dormir » disparaît ; « Décaler » va droit à la décision de nuit', async () => {
-    const { enregistrer } = await rendre(NUIT);
+  it('nuit : « Je vais dormir » disparaît ; « Décaler » indisponible, verrou posé (02/12)', async () => {
+    await rendre(NUIT);
     expect(bouton(/Je vais dormir/)).toBeNull();
-    const fenetre = await ouvrirDecaler();
-    expect(within(fenetre).getByText('Décision de nuit : une fois par nuit')).toBeTruthy();
-    expect(within(fenetre).queryByText('Retirer un engagement de demain')).toBeNull();
+    expect(bouton(/Décaler le coucher/)?.disabled).toBe(true);
+    expect(screen.getByText(/le verrou est posé, le coucher ne recule plus/)).toBeTruthy();
+  });
 
-    const valider = () => within(fenetre).getByRole<HTMLButtonElement>('button', { name: 'Prendre la décision de nuit' });
-    saisir('Heure de coucher', '22:30');
+  it('soirée : décision de nuit avec une raison seule, puis un second report possible (02/12)', async () => {
+    const { enregistrer } = await rendre(SOIREE);
+    const fenetre = await ouvrirDecaler();
+    expect(within(fenetre).getByText('Décision de nuit')).toBeTruthy();
+    expect(within(fenetre).queryByText(/phrase/)).toBeNull();
+    fireEvent.click(within(fenetre).getByRole('button', { name: /Choisir l'heure de coucher/ }));
+    await vider();
+    const valider = () => within(fenetre).getByRole<HTMLButtonElement>('button', { name: 'Valider' });
+    saisir('Heure de coucher', '22:00');
     await avancer(DELAI_APERCU_MS);
-    expect(valider().disabled).toBe(true);
-    saisir(/^Raison/, 'r'.repeat(49));
-    saisir(/^Recopiez/, PHRASE_NUIT);
-    expect(within(fenetre).getByText('49 / 50 caractères')).toBeTruthy();
+    expect(within(fenetre).queryByLabelText(/^Recopiez/)).toBeNull();
     expect(valider().disabled).toBe(true);
     saisir(/^Raison/, 'r'.repeat(50));
     expect(valider().disabled).toBe(false);
-
     fireEvent.click(valider());
     await avancer(100);
     expect(enregistrer).toHaveBeenCalledWith({
-      demande: { type: 'coucher', nuit: '2026-11-03', heure: '22:30' },
-      friction: { raison: 'r'.repeat(50), phrase: PHRASE_NUIT },
+      demande: { type: 'coucher', nuit: '2026-11-03', heure: '22:00' },
+      friction: { raison: 'r'.repeat(50) },
     });
-    // Décision prise : l'API rend « Décaler » indisponible, avec son motif.
-    expect(bouton(/Décaler le coucher/)?.disabled).toBe(true);
-    expect(screen.getByText(/une seule par nuit/)).toBeTruthy();
+    expect(bouton(/Décaler le coucher/)?.disabled).toBe(false);
+    expect(screen.getByText(/Reports du coucher cette semaine/).textContent).toContain('1');
   });
 
   it('« Je vais dormir » : la fenêtre s’ouvre sur maintenant, « Commencer la nuit » → avancer_coucher', async () => {
@@ -133,6 +134,32 @@ describe('actions selon la phase donnée par l’API', () => {
     await vider();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(enregistrer).not.toHaveBeenCalled();
+  });
+});
+
+describe('engagement du jour (02/12)', () => {
+  it('retirer le sport d’aujourd’hui avant son heure : date du jour, raison exigée', async () => {
+    const { prix, enregistrer } = await rendre('2026-11-04T04:40:00Z'); // mercredi 05:40 à Paris, sport à 06:00
+    expect(screen.getByText("Engagements d'aujourd'hui")).toBeTruthy();
+    const fenetre = await ouvrirDecaler();
+    fireEvent.click(within(fenetre).getByRole('button', { name: /Retirer un engagement d'aujourd'hui/ }));
+    await vider();
+    expect(within(fenetre).getByText("Engagement d'aujourd'hui")).toBeTruthy();
+    fireEvent.click(within(fenetre).getByLabelText(/Sport/));
+    await avancer(DELAI_APERCU_MS);
+    expect(prix).toHaveBeenCalledWith({ demande: { type: 'retire', date: '2026-11-04', engagement: 'sport' } });
+    saisir(/^Raison/, 'r'.repeat(50));
+    fireEvent.click(within(fenetre).getByRole('button', { name: 'Valider' }));
+    await avancer(100);
+    expect(enregistrer).toHaveBeenCalledWith({ demande: { type: 'retire', date: '2026-11-04', engagement: 'sport' }, friction: { raison: 'r'.repeat(50) } });
+  });
+
+  it('heure passée : l’engagement n’est plus proposé', async () => {
+    await rendre('2026-11-04T05:10:00Z'); // 06:10 : sport (06:00) passé
+    const fenetre = await ouvrirDecaler();
+    fireEvent.click(within(fenetre).getByRole('button', { name: /Retirer un engagement d'aujourd'hui/ }));
+    await vider();
+    expect(within(fenetre).queryByLabelText(/Sport/)).toBeNull();
   });
 });
 

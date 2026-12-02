@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { PHRASE_NUIT } from '@/lib/decisionNuit';
 import { ErreurFocus } from './erreur';
 import { creerApiSimulee } from './simule';
 
@@ -124,7 +123,7 @@ describe('API simulée : phase et actions', () => {
     expect(statut.appareils[0]).toMatchObject({ mode: 'WORK', jusqua: '2026-11-03T18:50:00Z' });
   });
 
-  it('soirée : décision de nuit ; une fois prise, indisponible', async () => {
+  it('soirée : décision de nuit ; toujours disponible après un report (02/12)', async () => {
     const sim = simulation();
     sim.regler('2026-11-03T19:00:00Z');
     const avant = await sim.api.statut();
@@ -133,11 +132,12 @@ describe('API simulée : phase et actions', () => {
     expect(avant.actions?.decaler_coucher.mode).toBe('decision_de_nuit');
     await sim.api.enregistrerException({
       demande: { type: 'coucher', nuit: '2026-11-03', heure: '22:00' },
-      friction: { raison: 'r'.repeat(50), phrase: PHRASE_NUIT },
+      friction: { raison: 'r'.repeat(50) },
     });
     const apres = await sim.api.statut();
-    expect(apres.actions?.decaler_coucher).toMatchObject({ mode: 'indisponible' });
-    expect(apres.actions?.decaler_coucher.motif).toContain('une seule par nuit');
+    // L'ouverture suit le coucher repoussé ; jamais « indisponible » avant le verrou.
+    expect(apres.actions?.decaler_coucher.mode).not.toBe('indisponible');
+    expect(apres.reports_coucher_semaine).toMatchObject({ nombre: 1, alerte: false });
   });
 
   it('nuit : « Je vais dormir » n’est plus disponible', async () => {
@@ -146,7 +146,10 @@ describe('API simulée : phase et actions', () => {
     const statut = await sim.api.statut();
     expect(statut.phase).toBe('nuit');
     expect(statut.actions?.je_vais_dormir.disponible).toBe(false);
-    expect(statut.actions?.decaler_coucher.mode).toBe('decision_de_nuit');
+    // Verrou posé : plus de réouverture (02/12).
+    expect(statut.actions?.decaler_coucher.mode).toBe('indisponible');
+    const tard = await sim.api.prixException({ demande: { type: 'coucher', nuit: '2026-11-03', heure: '23:30' }, friction: { raison: 'r'.repeat(50) } });
+    expect(tard).toMatchObject({ admissible: false, motifRefus: 'la nuit a commencé à 21:30 : le verrou est posé, le coucher ne recule plus' });
   });
 
   it('l’option `phase` place l’horloge simulée dans la phase demandée', async () => {
@@ -332,16 +335,16 @@ describe('API simulée : exceptions', () => {
     expect(prix).toMatchObject({ admissible: true, resserre: true, friction: 'aucune', detteApresMin: -30 });
   });
 
-  it('après l’ouverture : raison + phrase, une seule fois par nuit', async () => {
+  it('après l’ouverture : raison seule, autant de fois que voulu jusqu’au verrou (02/12)', async () => {
     const sim = simulation();
     sim.regler('2026-11-03T19:00:00Z');
     const demande = { type: 'coucher', nuit: '2026-11-03', heure: '22:30' } as const;
-    expect(await sim.api.prixException({ demande })).toMatchObject({ admissible: false, friction: 'raison_phrase', frictionManquante: true });
+    expect(await sim.api.prixException({ demande })).toMatchObject({ admissible: false, friction: 'raison', frictionManquante: true });
 
     const sansFriction = await erreurDe(sim.api.enregistrerException({ demande }));
     expect(sansFriction.erreur).toBe('friction_requise');
 
-    await sim.api.enregistrerException({ demande, friction: { raison: 'r'.repeat(50), phrase: PHRASE_NUIT } });
+    await sim.api.enregistrerException({ demande, friction: { raison: 'r'.repeat(50) } });
     const { journee } = await sim.api.statut();
     expect(journee.coucherApplique).toBe('2026-11-03T21:30:00Z');
     expect(journee.decisionDeNuitPrise).toBe(true);
@@ -349,9 +352,22 @@ describe('API simulée : exceptions', () => {
     expect(journee.ouverture).toBe('2026-11-03T19:50:00Z');
 
     sim.regler('2026-11-03T20:00:00Z');
-    const encore = await sim.api.prixException({ demande: { type: 'coucher', nuit: '2026-11-03', heure: '22:45' } });
-    expect(encore.admissible).toBe(false);
-    expect(encore.motifRefus).toContain('une seule par nuit');
+    const encore = await sim.api.prixException({ demande: { type: 'coucher', nuit: '2026-11-03', heure: '22:45' }, friction: { raison: 'r'.repeat(50) } });
+    expect(encore).toMatchObject({ admissible: true, friction: 'raison' });
+  });
+
+  it('engagement du jour (02/12) : modifiable avant son heure, refusé après', async () => {
+    const sim = simulation();
+    sim.regler('2026-11-04T04:40:00Z'); // mercredi 05:40 à Paris, levé ; sport à 06:00
+    const statut = await sim.api.statut();
+    const sport = statut.engagements_du_jour?.find((e) => e.id === 'sport');
+    expect(sport).toBeTruthy();
+    const demande = { type: 'retire', date: statut.journee.date, engagement: 'sport' } as const;
+    expect(await sim.api.prixException({ demande })).toMatchObject({ admissible: false, friction: 'raison', frictionManquante: true });
+    expect(await sim.api.prixException({ demande, friction: { raison: 'r'.repeat(50) } })).toMatchObject({ admissible: true });
+    sim.regler('2026-11-04T05:10:00Z');
+    const tard = await sim.api.prixException({ demande, friction: { raison: 'r'.repeat(50) } });
+    expect(tard.motifRefus).toBe('« Sport » était à 06:00 : heure passée, engagement manqué');
   });
 
   it('retirer un engagement inconnu est refusé avec un motif', async () => {

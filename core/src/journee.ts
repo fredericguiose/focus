@@ -8,6 +8,7 @@ import type {
   Contexte,
   DateLocale,
   DemandeException,
+  DetailProrata,
   Engagement,
   EngagementPrevu,
   Exception,
@@ -16,7 +17,7 @@ import type {
   Routine,
   SurchargeEngagement,
 } from './types';
-import { bornes, type ConditionHeure } from './conditions';
+import { avancement, bornes, type ConditionHeure } from './conditions';
 import { resoudreExpression, variableDe } from './expressions';
 import { prixDuReport } from './report';
 import {
@@ -478,6 +479,39 @@ function ouverture(contexte: Contexte, base: Journee): number {
     return Math.min(t + base.prixDuReportMin * MINUTE, coucher);
   }
   return coucher;
+}
+
+/** Détail de l'ouverture au prorata de la journée `j` (02/12) ; vide sans condition `prorata`. */
+export function detailOuverture(contexte: Contexte, j: Journee): DetailProrata[] {
+  const { config } = contexte;
+  const { routine } = routineDuJour(config, j.date);
+  const jour = jourSemaine(j.date);
+  const lever = lireInstant(j.lever);
+  const coucher = lireInstant(j.coucherApplique);
+  for (const mode of modesActifs(routine, jour)) {
+    const parametres = parametresDuMode(config, routine, mode, jour);
+    if (parametres.ouverture === undefined) continue;
+    const heures = heuresDOuverture([config.modes[mode]!.quand, ...(routine.jours[jour]?.conditionsEnPlus?.[mode] ?? [])]);
+    const repere = { date: j.date, fuseau: j.fuseau, lever, coucher, parametres };
+    const env = { config, faits: contexte.faits, journee: j, instant: lever, parametres };
+    return heures.flatMap((h): DetailProrata[] => {
+      if (!h.prorata) return [];
+      const decalage = h.decalePar === 'prix_du_report' ? j.prixDuReportMin * MINUTE : 0;
+      const borne = (t: number) => ecrireInstant(Math.min(t, coucher));
+      const normale = resoudreExpression(h.apres!, repere);
+      const a = avancement(config, contexte.faits, j.date, lever, h.prorata.taches);
+      return [{
+        taches: h.prorata.taches,
+        faites: a.faites,
+        total: a.total,
+        ouverture: borne(bornes(h, env).apres!),
+        siToutFait: borne(normale + decalage),
+        siRienFait: borne(a.total === 0 ? normale + decalage : Math.max(resoudreExpression(h.prorata.rienFait, repere), normale) + decalage),
+        bonusDes: h.prorata.plancherBonus === undefined ? null : borne(resoudreExpression(h.prorata.plancherBonus, repere) + decalage),
+      }];
+    });
+  }
+  return [];
 }
 
 export function journee(contexte: Contexte, date: DateLocale): Journee {

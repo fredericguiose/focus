@@ -292,6 +292,13 @@ describe('GET /v1/statut : soirée au prorata des P1/P2 (02/12)', () => {
     ]);
     const r = await api.get('/v1/statut', web);
     expect(r.corps.journee.ouverture).toBe('2026-11-03T19:10:00Z');
+    expect(r.corps.soiree).toEqual({
+      ouverture: '2026-11-03T19:10:00Z',
+      prorata: [{
+        taches: 'prioritaires', faites: 1, total: 3, ouverture: '2026-11-03T19:10:00Z',
+        si_tout_fait: '2026-11-03T17:30:00Z', si_rien_fait: '2026-11-03T20:00:00Z', bonus_des: '2026-11-03T15:00:00Z',
+      }],
+    });
   });
 
   it('aucune faite : la soirée n\'ouvre qu\'à coucher − 30 min', async () => {

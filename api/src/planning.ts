@@ -368,6 +368,25 @@ export function engagementsVerifies(moteur: Moteur, contexte: Contexte, mesures:
   };
 }
 
+/**
+ * Ouverture de la soirée (02/12) : l'heure retenue, et par condition au prorata où on en est,
+ * l'heure si rien de plus n'est fait, si tout est fait, et le plancher du bonus.
+ */
+export function vueSoiree(moteur: Moteur, contexte: Contexte, j: Journee) {
+  return {
+    ouverture: j.ouverture,
+    prorata: moteur.detailOuverture(contexte, j).map((d) => ({
+      taches: d.taches,
+      faites: d.faites,
+      total: d.total,
+      ouverture: d.ouverture,
+      si_tout_fait: d.siToutFait,
+      si_rien_fait: d.siRienFait,
+      bonus_des: d.bonusDes,
+    })),
+  };
+}
+
 /** CDC §17 (02/12) : au-delà de 2 reports du coucher dans la semaine, alerte au bilan. */
 export const REPORTS_COUCHER_ALERTE = 2;
 
@@ -439,6 +458,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     phase,
     actions: actionsPossibles(journee, phase),
     reports_coucher_semaine: reportsCoucherSemaine(deps.moteur, contexte, journee.date),
+    soiree: vueSoiree(deps.moteur, contexte, journee),
     // 02/12 : un engagement du jour se retire ou se décale avant son heure (CDC §17).
     engagements_du_jour: deps.moteur.engagementsPrevus(contexte, journee.date).map(vueEngagement),
     engagements_demain: deps.moteur.engagementsPrevus(contexte, ajouterJours(journee.date, 1)).map(vueEngagement),

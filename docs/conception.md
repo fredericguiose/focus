@@ -339,7 +339,7 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   si l'heure choisie est maintenant (ou dans moins de 2 min), sinon une exception `coucher` plus
   tôt (resserrement, sans friction), car `avancer_coucher` prend toujours l'heure du serveur.
 - `prixException(contexte, demande, friction?)` renvoie : admissible ou non (et pourquoi),
-  friction exigée (`aucune` | `raison` ; `raison_phrase` n'est plus produite depuis le 02/12), `frictionManquante` si seule la
+  friction exigée (`aucune` | `raison` ; plus de `raison_phrase` depuis le 02/12), `frictionManquante` si seule la
   friction manque (tout le reste est admissible), coucher avant/après, lever avant/après, dette
   de la nuit avant/après (nuit de l'exception), `nuitDecision` (décision de nuit acceptée : la
   nuit consommée ; API : `nuit_decision`). L'API l'expose en `friction_manquante` : l'interface demande l'aperçu
@@ -797,6 +797,10 @@ Champs calculés à partir de la journée courante J (contrat partagé avec la w
   seule, autant de fois que voulu, 02/12) ; `indisponible` la nuit (motif « la nuit a commencé à
   HH:MM : le verrou est posé, le coucher ne recule plus »). Indicatif : le prix exact passe par
   `/v1/exceptions/prix`.
+- `soiree` (02/12) : `{ ouverture, prorata: [{ taches, faites, total, ouverture, si_tout_fait,
+  si_rien_fait, bonus_des }] }` (`detailOuverture` du moteur), une entrée par condition au prorata
+  du mode qui porte `$ouverture` (dimanche : P1/P2 et retards ; vide sans prorata) : l'heure si rien
+  de plus n'est fait, si tout est fait, et le plancher du bonus, prix du report compris.
 - `reports_coucher_semaine` (02/12) : `{ debut, fin, nombre, alerte, reports: [{ nuit, le, avant,
   apres, raison }] }`, couchers repoussés des nuits de la semaine (découpage de la dette : du
   dimanche soir au samedi soir) ; `alerte` au-delà de 2, pour le bilan.

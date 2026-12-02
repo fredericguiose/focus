@@ -28,17 +28,11 @@ function Comparaison({ terme, avant, apres, alerte = false }: { terme: string; a
   );
 }
 
-const BADGES_FRICTION = { raison: 'Raison exigée', raison_phrase: 'Décision de nuit : raison et phrase' } as const;
-
 /** Ce qui manque encore quand seule la justification fait défaut : rien n'est refusé. */
-function aJustifier(friction: PrixException['friction']): string {
-  return friction === 'raison_phrase'
-    ? "Pour valider, écrivez ci-dessous une raison d'au moins 50 caractères et recopiez la phrase."
-    : "Pour valider, écrivez ci-dessous une raison d'au moins 50 caractères.";
-}
+const A_JUSTIFIER = "Pour valider, écrivez ci-dessous une raison d'au moins 50 caractères.";
 
 /**
- * `frictionValide` : la raison (et la phrase) saisies suffisent. L'aperçu est demandé sans elles :
+ * `frictionValide` : la raison saisie suffit. L'aperçu est demandé sans elles :
  * un refus qui ne porte que sur la justification (`frictionManquante`) n'est donc pas un refus.
  */
 export function ApercuPrix({
@@ -99,7 +93,7 @@ export function ApercuPrix({
         )}
         {prix.friction !== 'aucune' ? (
           <Badge variant="outline" className="text-avertissement border-avertissement/40">
-            <ShieldAlert /> {BADGES_FRICTION[prix.friction]}
+            <ShieldAlert /> Raison exigée
           </Badge>
         ) : (
           <Badge variant="secondary">Sans justification</Badge>
@@ -123,10 +117,7 @@ export function ApercuPrix({
             : "règle des levers réguliers (écart maximal avec les levers de la semaine)."}
         </p>
       ) : null}
-      {prix.friction === 'raison_phrase' && !refuse ? (
-        <p className="text-avertissement text-sm">Ce changement utilise votre décision de nuit : il n'y en a qu'une par nuit.</p>
-      ) : null}
-      {enAttente && !frictionValide ? <p className="text-muted-foreground text-sm">{aJustifier(prix.friction)}</p> : null}
+      {enAttente && !frictionValide ? <p className="text-muted-foreground text-sm">{A_JUSTIFIER}</p> : null}
       {refuse ? <p className="text-destructive text-sm font-medium">{prix.motifRefus ? `${phrase(prix.motifRefus.replace(/\.$/, ''))}.` : 'Changement refusé.'}</p> : null}
     </section>
   );

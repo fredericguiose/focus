@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import type { ReponseStatut } from '@/api/contrat';
 import { formaterHeure } from '@/lib/temps';
 import { phrase } from '@/lib/texte';
+import { cn } from '@/lib/utils';
 import { DecalerCoucher } from './DecalerCoucher';
 import { JeVaisDormir } from './JeVaisDormir';
 
@@ -23,6 +24,8 @@ export function CarteActions({ statut }: { statut: ReponseStatut }) {
   const actions = statut.actions;
   const phase = statut.phase;
   const demain = statut.engagements_demain;
+  const aujourdhui = statut.engagements_du_jour;
+  const reports = statut.reports_coucher_semaine;
   const nuit = phase === 'nuit';
   const mode = actions?.decaler_coucher.mode;
 
@@ -69,8 +72,18 @@ export function CarteActions({ statut }: { statut: ReponseStatut }) {
             {mode === 'indisponible' && actions.decaler_coucher.motif ? (
               <p className="text-muted-foreground text-xs">{phrase(actions.decaler_coucher.motif)}.</p>
             ) : null}
-            {nuit && mode === 'decision_de_nuit' ? (
-              <p className="text-muted-foreground text-xs">La nuit a commencé : seule une décision de nuit peut encore la décaler.</p>
+            {mode === 'decision_de_nuit' ? (
+              <p className="text-muted-foreground text-xs">Une raison à chaque report, autant de fois que nécessaire jusqu'au coucher.</p>
+            ) : null}
+            {reports ? (
+              <p className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+                Reports du coucher cette semaine : <span className="text-foreground font-medium tabular-nums">{reports.nombre}</span>
+                {reports.alerte ? (
+                  <Badge variant="outline" className="text-avertissement border-avertissement/40">
+                    <ShieldAlert /> plus de 2 : à relire au bilan
+                  </Badge>
+                ) : null}
+              </p>
             ) : null}
             {!actions.je_vais_dormir.disponible && !nuit && actions.je_vais_dormir.motif ? (
               <p className="text-muted-foreground text-xs">{phrase(actions.je_vais_dormir.motif)}.</p>
@@ -78,6 +91,25 @@ export function CarteActions({ statut }: { statut: ReponseStatut }) {
           </div>
         ) : null}
 
+        {aujourdhui && aujourdhui.length > 0 ? (
+          <div className="grid gap-1.5 border-t pt-3">
+            <span className="text-muted-foreground text-xs font-medium">Engagements d'aujourd'hui</span>
+            <ul className="grid gap-1">
+              {aujourdhui.map((e) => {
+                const heure = e.heure ?? e.reveil;
+                const passe = heure !== null && Date.parse(heure) <= Date.parse(statut.heure_serveur);
+                return (
+                  <li key={e.id} className={cn('flex items-center justify-between gap-2 text-sm', passe && 'text-muted-foreground')}>
+                    <span className="truncate">{e.nom}</span>
+                    <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                      {heure ? `${formaterHeure(heure, j.fuseau)}${passe ? ' · passé' : ''}` : 'sans heure'}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
         {demain ? (
           <div className="grid gap-1.5 border-t pt-3">
             <span className="text-muted-foreground text-xs font-medium">Engagements de demain</span>

@@ -24,7 +24,12 @@ import { phrase } from '@/lib/texte';
 import { cn } from '@/lib/utils';
 import { ChampsAjout } from './ChampsAjout';
 
-export type OptionDecalage = 'retire' | 'ajoute' | 'decale' | 'coucher';
+export type OptionDecalage = 'retire' | 'ajoute' | 'decale' | 'retire_jour' | 'decale_jour' | 'coucher';
+
+/** Options qui portent sur un engagement d'aujourd'hui (02/12 : possible avant son heure). */
+const DU_JOUR: OptionDecalage[] = ['retire_jour', 'decale_jour'];
+const estRetrait = (o: OptionDecalage) => o === 'retire' || o === 'retire_jour';
+const estDecalage = (o: OptionDecalage) => o === 'decale' || o === 'decale_jour';
 
 const OPTIONS: { option: OptionDecalage; titre: string; description: string; icone: LucideIcon; classe: string }[] = [
   {
@@ -49,6 +54,20 @@ const OPTIONS: { option: OptionDecalage; titre: string; description: string; ico
     classe: 'bg-mode-matin/12 text-mode-matin',
   },
   {
+    option: 'retire_jour',
+    titre: "Retirer un engagement d'aujourd'hui",
+    description: "Avant son heure : il compte comme sauté déclaré. Le lever et le coucher ne changent pas.",
+    icone: CalendarX2,
+    classe: 'bg-destructive/10 text-destructive',
+  },
+  {
+    option: 'decale_jour',
+    titre: "Décaler un engagement d'aujourd'hui",
+    description: 'Avant son heure, vers une heure à venir. Le lever et le coucher ne changent pas.',
+    icone: CalendarClock,
+    classe: 'bg-mode-matin/12 text-mode-matin',
+  },
+  {
     option: 'coucher',
     titre: "Choisir l'heure de coucher",
     description: 'Une autre heure pour cette nuit.',
@@ -57,29 +76,51 @@ const OPTIONS: { option: OptionDecalage; titre: string; description: string; ico
   },
 ];
 
-/** Tout engagement de demain peut être retiré ou décalé ; le prix dépend de « obligatoire ». */
-export function engagementsPour(option: OptionDecalage, liste: EngagementDemain[]): EngagementDemain[] {
-  return option === 'retire' || option === 'decale' ? liste : [];
+/** Encore modifiable aujourd'hui : son heure (à défaut son réveil) est à venir, ou il n'en a pas. */
+export function engagementAVenir(e: EngagementDemain, maintenantMs: number): boolean {
+  const heure = e.heure ?? e.reveil;
+  return heure === null || Date.parse(heure) > maintenantMs;
+}
+
+/**
+ * Engagements proposés : tous ceux de demain ; aujourd'hui, ceux dont l'heure n'est pas passée
+ * (heure passée = engagement manqué, l'API refuse). Le prix dépend de « obligatoire ».
+ */
+export function engagementsPour(
+  option: OptionDecalage,
+  listes: { demain: EngagementDemain[]; aujourdhui: EngagementDemain[] },
+  maintenantMs: number,
+): EngagementDemain[] {
+  if (DU_JOUR.includes(option)) return listes.aujourdhui.filter((e) => engagementAVenir(e, maintenantMs));
+  return estRetrait(option) || estDecalage(option) ? listes.demain : [];
 }
 
 function BandeauDecision({ motif }: { motif: string | null }) {
   return (
     <Alert className="border-avertissement/40 text-avertissement">
       <ShieldAlert />
-      <AlertTitle>Décision de nuit : une fois par nuit</AlertTitle>
+      <AlertTitle>Décision de nuit</AlertTitle>
       <AlertDescription>
         {motif ? <p>{phrase(motif)}.</p> : null}
-        <p>Il faudra une raison d'au moins 50 caractères et recopier une phrase.</p>
+        <p>Une raison d'au moins 50 caractères à chaque report, autant de fois que nécessaire jusqu'au coucher. Chaque report compte en dette.</p>
       </AlertDescription>
     </Alert>
   );
 }
 
-function MenuOptions({ engagements, choisir }: { engagements: EngagementDemain[]; choisir: (o: OptionDecalage) => void }) {
+function MenuOptions({
+  listes,
+  maintenantMs,
+  choisir,
+}: {
+  listes: { demain: EngagementDemain[]; aujourdhui: EngagementDemain[] };
+  maintenantMs: number;
+  choisir: (o: OptionDecalage) => void;
+}) {
   return (
     <ul className="grid gap-2">
       {OPTIONS.map(({ option, titre, description, icone: Icone, classe }) => {
-        const vide = (option === 'retire' || option === 'decale') && engagementsPour(option, engagements).length === 0;
+        const vide = (estRetrait(option) || estDecalage(option)) && engagementsPour(option, listes, maintenantMs).length === 0;
         return (
           <li key={option}>
             <button
@@ -94,7 +135,7 @@ function MenuOptions({ engagements, choisir }: { engagements: EngagementDemain[]
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="text-sm font-medium">{titre}</span>
                 <span className="text-muted-foreground text-xs">
-                  {vide ? 'Aucun engagement demain.' : description}
+                  {vide ? (DU_JOUR.includes(option) ? "Aucun engagement à venir aujourd'hui." : 'Aucun engagement demain.') : description}
                 </span>
               </span>
               <ChevronRight className="text-muted-foreground size-4 shrink-0" />
@@ -111,15 +152,17 @@ function ChoixEngagement({
   valeur,
   surChoix,
   fuseau,
+  legende,
 }: {
   engagements: EngagementDemain[];
   valeur: string;
   surChoix: (id: string) => void;
   fuseau: string;
+  legende: string;
 }) {
   return (
     <fieldset className="grid gap-2">
-      <legend className="mb-2 text-sm font-medium">Engagement de demain</legend>
+      <legend className="mb-2 text-sm font-medium">{legende}</legend>
       <RadioGroup value={valeur} onValueChange={surChoix} className="gap-2">
         {engagements.map((e) => {
           const id = `engagement-${e.id}`;
@@ -152,7 +195,11 @@ function ChoixEngagement({
   );
 }
 
-function aideDecalage(e: EngagementDemain, fuseau: string): string {
+function aideDecalage(e: EngagementDemain, fuseau: string, duJour: boolean): string {
+  if (duJour) {
+    const actuelle = e.heure ? `Actuellement à ${formaterHeure(e.heure, fuseau)}. ` : '';
+    return `${actuelle}Une heure à venir. ${e.obligatoire ? 'Plus tard : une raison est demandée.' : 'Facultatif : c’est libre.'} Le lever et le coucher ne changent pas.`;
+  }
   if (e.sans_heure) {
     return 'Sans heure, il ne fixe pas le réveil. Avec une heure, il fixe celui de demain (heure moins la préparation, 30 min par défaut). C’est libre : cela ne peut pas retarder le lever.';
   }
@@ -187,19 +234,22 @@ function FormulaireOption({ option, decisionDeNuit, surTermine }: { option: Opti
   const maintenant = useHeureServeur();
   const j = statut.journee;
   const demain = ajouterJours(j.date, 1);
-  const engagements = option === 'retire' || option === 'decale' ? (statut.engagements_demain ?? []) : [];
+  const duJour = DU_JOUR.includes(option);
+  // Engagement du jour : la date de la journée en cours (lever passé), pas la date civile.
+  const date = duJour ? j.date : demain;
+  const listes = { demain: statut.engagements_demain ?? [], aujourdhui: statut.engagements_du_jour ?? [] };
+  const engagements = engagementsPour(option, listes, maintenant);
 
   const [engagement, setEngagement] = useState(() => (engagements.length === 1 ? (engagements[0]?.id ?? '') : ''));
   const [heure, setHeure] = useState('');
   const [ajout, setAjout] = useState<ChampsAjoutType>({ date: demain, libelle: '', heure: '', preparationMin: PREPARATION_DEFAUT, facultatif: false });
   const [raison, setRaison] = useState('');
-  const [phrase, setPhrase] = useState('');
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<ErreurFocus | null>(null);
 
   let demande: DemandeException | null = null;
-  if (option === 'retire' && engagement) demande = { type: 'retire', date: demain, engagement };
-  if (option === 'decale' && engagement && heure) demande = { type: 'decale', date: demain, engagement, heure };
+  if (estRetrait(option) && engagement) demande = { type: 'retire', date, engagement };
+  if (estDecalage(option) && engagement && heure) demande = { type: 'decale', date, engagement, heure };
   if (option === 'coucher' && heure) demande = { type: 'coucher', nuit: j.date, heure };
   if (option === 'ajoute') demande = demandeAjout(ajout);
 
@@ -207,16 +257,11 @@ function FormulaireOption({ option, decisionDeNuit, surTermine }: { option: Opti
   const prix = apercu.prix;
   const choisi = engagements.find((e) => e.id === engagement);
   // L'API reste juge (prix.friction) ; en décision de nuit, desserrer un engagement obligatoire
-  // exige la friction d'emblée. Un facultatif se retire ou se repousse librement.
+  // demande la raison d'emblée. Un facultatif se retire ou se repousse librement.
   const libre = option === 'ajoute' || choisi?.obligatoire === false;
   const exigee: PrixException['friction'] =
-    prix?.friction === 'raison' || prix?.friction === 'raison_phrase'
-      ? prix.friction
-      : decisionDeNuit && !libre && prix?.resserre !== true
-        ? 'raison_phrase'
-        : 'aucune';
-  const avecPhrase = exigee === 'raison_phrase';
-  const friction = validerFriction(raison, phrase, avecPhrase);
+    prix?.friction === 'raison' ? 'raison' : decisionDeNuit && !libre && prix?.resserre !== true ? 'raison' : 'aucune';
+  const friction = validerFriction(raison);
   // L'aperçu est calculé sans la raison : un refus qui ne porte que sur elle reste recevable.
   const recevable = prix !== null && (prix.admissible || prix.frictionManquante === true);
   const afficherFriction = exigee !== 'aucune' && (prix === null || recevable);
@@ -227,7 +272,7 @@ function FormulaireOption({ option, decisionDeNuit, surTermine }: { option: Opti
     setEnvoi(true);
     setErreur(null);
     try {
-      const fournie = exigee === 'aucune' ? undefined : avecPhrase ? { raison: raison.trim(), phrase } : { raison: raison.trim() };
+      const fournie = exigee === 'aucune' ? undefined : { raison: raison.trim() };
       await api.enregistrerException({ demande, friction: fournie });
       toast.success('Changement enregistré', { description: OPTIONS.find((o) => o.option === option)?.titre });
       await rafraichir();
@@ -248,14 +293,20 @@ function FormulaireOption({ option, decisionDeNuit, surTermine }: { option: Opti
       }}
     >
       <fieldset disabled={envoi} className="grid gap-4">
-        {option === 'retire' || option === 'decale' ? (
-          <ChoixEngagement engagements={engagements} valeur={engagement} surChoix={setEngagement} fuseau={j.fuseau} />
+        {estRetrait(option) || estDecalage(option) ? (
+          <ChoixEngagement
+            engagements={engagements}
+            valeur={engagement}
+            surChoix={setEngagement}
+            fuseau={j.fuseau}
+            legende={duJour ? "Engagement d'aujourd'hui" : 'Engagement de demain'}
+          />
         ) : null}
-        {option === 'decale' && choisi ? (
+        {estDecalage(option) && choisi ? (
           <Champ
             id="decaler-heure"
             libelle={choisi.sans_heure ? 'Donner une heure' : "Nouvelle heure de l'engagement"}
-            aide={aideDecalage(choisi, j.fuseau)}
+            aide={aideDecalage(choisi, j.fuseau, duJour)}
           >
             <Input id="decaler-heure" type="time" value={heure} onChange={(e) => setHeure(e.target.value)} className="tabular-nums" />
           </Champ>
@@ -268,13 +319,13 @@ function FormulaireOption({ option, decisionDeNuit, surTermine }: { option: Opti
       <ErreurAffichee erreur={apercu.erreur} />
 
       {afficherFriction ? (
-        <FrictionNuit raison={raison} phrase={phrase} onRaison={setRaison} onPhrase={setPhrase} desactive={envoi} avecPhrase={avecPhrase} />
+        <FrictionNuit raison={raison} onRaison={setRaison} desactive={envoi} />
       ) : null}
 
       <ErreurAffichee erreur={erreur} />
       <Button type="submit" size="lg" disabled={!peutValider}>
         {envoi ? <Loader2 className="animate-spin" /> : null}
-        {avecPhrase ? 'Prendre la décision de nuit' : 'Valider'}
+        Valider
       </Button>
     </form>
   );
@@ -282,10 +333,11 @@ function FormulaireOption({ option, decisionDeNuit, surTermine }: { option: Opti
 
 /**
  * « Décaler le coucher » : l'état vient de l'API (`phase`, `actions.decaler_coucher.mode`).
- * La nuit, on va droit au choix de l'heure, en décision de nuit.
+ * La nuit, le verrou est posé : l'API rend l'action indisponible (02/12).
  */
 export function DecalerCoucher({ ouverte, surChangement }: { ouverte: boolean; surChangement: (ouverte: boolean) => void }) {
   const statut = useStatut();
+  const maintenant = useHeureServeur();
   const action = statut.actions?.decaler_coucher;
   const nuit = statut.phase === 'nuit';
   const [choisie, setChoisie] = useState<OptionDecalage | null>(null);
@@ -321,7 +373,11 @@ export function DecalerCoucher({ ouverte, surChangement }: { ouverte: boolean; s
             </p>
           ) : null}
           {option === null ? (
-            <MenuOptions engagements={statut.engagements_demain ?? []} choisir={setChoisie} />
+            <MenuOptions
+              listes={{ demain: statut.engagements_demain ?? [], aujourdhui: statut.engagements_du_jour ?? [] }}
+              maintenantMs={maintenant}
+              choisir={setChoisie}
+            />
           ) : (
             <>
               {nuit ? null : (

@@ -15,6 +15,7 @@ import { Indicateur } from '@/composants/statut/Indicateur';
 import { PlafondsApps } from '@/composants/statut/PlafondsApps';
 import { ParcoursJournee } from '@/composants/statut/ParcoursJournee';
 import { useHeureServeur, useStatut } from '@/hooks/useFocus';
+import { lignesOuverture } from '@/lib/soiree';
 import { formaterDuree, formaterEcart, formaterHeure } from '@/lib/temps';
 
 export function EcranStatut() {
@@ -47,13 +48,22 @@ export function EcranStatut() {
           icone={Sunset}
           valeur={formaterHeure(j.ouverture, j.fuseau)}
           pied={
-            j.prixDuReportMin > 0 ? (
-              <Badge variant="outline" className="text-avertissement border-avertissement/40">
-                +{formaterDuree(j.prixDuReportMin)} de report
-              </Badge>
-            ) : (
-              'aucun report'
-            )
+            <div className="grid w-full gap-1">
+              {lignesOuverture(statut.soiree, j.fuseau).map((l) => (
+                <div key={l.avancement} className="grid gap-0.5">
+                  <span className="text-foreground font-medium">{l.avancement}</span>
+                  {l.bornes ? <span className="tabular-nums">{l.bornes}</span> : null}
+                  {l.bonus ? <span className="text-xs">{l.bonus}</span> : null}
+                </div>
+              ))}
+              {j.prixDuReportMin > 0 ? (
+                <Badge variant="outline" className="text-avertissement border-avertissement/40">
+                  +{formaterDuree(j.prixDuReportMin)} de report
+                </Badge>
+              ) : (
+                <span>aucun report</span>
+              )}
+            </div>
           }
         />
         <Indicateur

@@ -3,7 +3,7 @@ import { lireConfig, validerConfig } from '../src/config';
 import { avancement } from '../src/conditions';
 import { etat } from '../src/etat';
 import { expliquer } from '../src/explication';
-import { journee } from '../src/journee';
+import { detailOuverture, journee } from '../src/journee';
 import type { Tache } from '../src/types';
 import { contexte, EXEMPLE, faits, remplacer, report, tache } from './aides';
 
@@ -120,6 +120,18 @@ describe('soirée libre au prorata des P1/P2 du jour (02/12)', () => {
     const a = (t: string) => etat(contexte(t, { config, faits: faits({ taches }) }), 'pc_linux').mode;
     expect(a('2026-11-03T19:09:00Z')).toBe('WORK');
     expect(a('2026-11-03T19:10:00Z')).toBe('EVENING_FREE');
+  });
+
+  it('détail pour l\'affichage : actuelle, si tout fait, si rien fait, bonus', () => {
+    const c = contexte('2026-11-03T12:00:00Z', { config, faits: faits({ taches: [faite('2026-11-03T10:00:00Z'), p1(), p1()] }) });
+    expect(detailOuverture(c, journee(c, MARDI))).toEqual([
+      { taches: 'prioritaires', faites: 1, total: 3, ouverture: '2026-11-03T19:10:00Z', siToutFait: '2026-11-03T17:30:00Z', siRienFait: '2026-11-03T20:00:00Z', bonusDes: '2026-11-03T15:00:00Z' },
+    ]);
+    // Dimanche : deux conditions ; sans prorata dans la config : rien.
+    const dim = contexte('2026-11-08T12:00:00Z', { config });
+    expect(detailOuverture(dim, journee(dim, '2026-11-08')).map((d) => d.taches)).toEqual(['prioritaires', 'retards']);
+    const ancien = contexte('2026-11-03T12:00:00Z');
+    expect(detailOuverture(ancien, journee(ancien, MARDI))).toEqual([]);
   });
 
   it('explication : nombre de tâches faites dans le détail', () => {

@@ -92,6 +92,7 @@ export interface StatutFil {
   phase?: Phase;
   actions?: ActionsStatut;
   reports_coucher_semaine?: ReponseStatut['reports_coucher_semaine'];
+  soiree?: ReponseStatut['soiree'];
   engagements_du_jour?: EngagementDemain[];
   engagements_demain?: EngagementDemain[];
   aujourdhui?: string;
@@ -111,7 +112,7 @@ export interface TachesFil {
 export interface PrixFil {
   admissible: boolean;
   motif_refus: string | null;
-  friction: 'aucune' | 'raison' | 'raison_phrase';
+  friction: 'aucune' | 'raison';
   friction_manquante?: boolean;
   resserre: boolean;
   coucher_avant: string;
@@ -195,6 +196,7 @@ export function statutDepuisFil(s: StatutFil): ReponseStatut {
     ...(s.phase ? { phase: s.phase } : {}),
     ...(s.actions ? { actions: s.actions } : {}),
     ...(s.reports_coucher_semaine ? { reports_coucher_semaine: s.reports_coucher_semaine } : {}),
+    ...(s.soiree ? { soiree: s.soiree } : {}),
     ...(s.engagements_du_jour ? { engagements_du_jour: s.engagements_du_jour } : {}),
     ...(s.engagements_demain ? { engagements_demain: s.engagements_demain } : {}),
     ...(s.aujourdhui ? { aujourdhui: s.aujourdhui } : {}),
@@ -228,7 +230,7 @@ export function prixDepuisFil(p: PrixFil): PrixException {
   };
 }
 
-/** L'API lit un corps à plat : champs de la demande, puis `raison` et `phrase`. */
+/** L'API lit un corps à plat : champs de la demande, puis `raison`. */
 export function corpsExceptionVersFil({ demande, friction }: CorpsException): Record<string, unknown> {
   let champs: Record<string, unknown>;
   switch (demande.type) {
@@ -248,6 +250,5 @@ export function corpsExceptionVersFil({ demande, friction }: CorpsException): Re
   return {
     ...champs,
     ...(friction?.raison !== undefined ? { raison: friction.raison } : {}),
-    ...(friction?.phrase !== undefined ? { phrase: friction.phrase } : {}),
   };
 }

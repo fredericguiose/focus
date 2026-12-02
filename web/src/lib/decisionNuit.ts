@@ -1,8 +1,8 @@
-// Friction d'un desserrage (conception §3.4) : raison seule avant l'ouverture, raison et phrase
-// pour la décision de nuit. L'API reste juge ; l'interface désactive
-// seulement le bouton tant que la demande serait refusée à coup sûr.
+// Friction d'un desserrage (conception §3.4) : une raison d'au moins 50 caractères, avant comme
+// après l'ouverture, autant de fois que voulu jusqu'au verrou (02/12 : plus de phrase à recopier).
+// L'API reste juge ; l'interface désactive seulement le bouton tant que la demande serait refusée
+// à coup sûr.
 
-export const PHRASE_NUIT = 'JE NE PEUX PAS DECALER';
 export const RAISON_MIN = 50;
 
 /**
@@ -16,14 +16,10 @@ export function longueurRaison(raison: string): number {
 
 export interface ValidationFriction {
   longueur: number;
-  raisonOk: boolean;
-  phraseOk: boolean;
   valide: boolean;
 }
 
-export function validerFriction(raison: string, phrase: string, avecPhrase = true): ValidationFriction {
+export function validerFriction(raison: string): ValidationFriction {
   const longueur = longueurRaison(raison);
-  const raisonOk = longueur >= RAISON_MIN;
-  const phraseOk = !avecPhrase || phrase === PHRASE_NUIT;
-  return { longueur, raisonOk, phraseOk, valide: raisonOk && phraseOk };
+  return { longueur, valide: longueur >= RAISON_MIN };
 }

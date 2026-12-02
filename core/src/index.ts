@@ -5,7 +5,7 @@ import { validerConfig } from './config';
 import { etat } from './etat';
 import { expliquer, sortie } from './explication';
 import { prixException, reportsDuCoucher } from './exceptions';
-import { engagementsPrevus, journee, journeeCourante } from './journee';
+import { detailOuverture, engagementsPrevus, journee, journeeCourante } from './journee';
 import { journalDesCouchers, journalDesLevers } from './levers';
 import { planifier } from './planning';
 import { verifierEngagements } from './verification';
@@ -28,6 +28,7 @@ export const moteur: Moteur = {
   sortie,
   prixException,
   reportsDuCoucher,
+  detailOuverture,
   verifierEngagements,
   journalDesLevers,
   journalDesCouchers,
