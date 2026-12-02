@@ -58,11 +58,24 @@ export type Condition =
   | 'recap_fait'
   | 'prioritaires_faites'
   | 'aucun_retard'
-  | { heure: { apres?: string; avant?: string; decalePar?: 'prix_du_report' } }
+  | { heure: { apres?: string; avant?: string; decalePar?: 'prix_du_report'; prorata?: Prorata } }
   | { nombreDeTaches: { filtre: FiltreTaches; auPlus: number } }
   | { tous: Condition[] }
   | { unParmi: Condition[] }
   | { pas: Condition };
+
+/**
+ * Ouverture au prorata des tâches faites (02/12, CDC §17 « Soirée libre ») : la borne `apres` est
+ * l'heure normale (toutes faites) ; `rienFait` l'heure si aucune n'est faite ; entre les deux,
+ * linéaire. Aucune tâche comptée : heure normale. Toutes faites avant l'heure normale : ouverture
+ * dès la dernière cochée, pas avant `plancherBonus` (absent : pas de bonus).
+ */
+export interface Prorata {
+  /** `prioritaires` : P1/P2 du jour et en retard ; `retards` : la photo des retards du jour. */
+  taches: 'prioritaires' | 'retards';
+  rienFait: string;
+  plancherBonus?: string;
+}
 
 export interface FiltreTaches {
   jour: 'aujourd_hui' | 'retard' | 'les_deux';

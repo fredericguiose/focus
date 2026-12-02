@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CLES_APPAREIL, CLES_JOURNEE, CLES_STATUT } from '../src/cles-statut';
 import { appareilPrincipal, vueTachesBloquantes } from '../src/planning';
-import { Horloge, MARDI, client, configExemple, creerJeton, installerConfig, poserTaches, tache } from './aides';
+import { moteur } from '../../core/src/index';
+import type { Config } from '../../core/src/types';
+import { Horloge, MARDI, client, configExemple, creerJeton, exempleYaml, installerConfig, poserTaches, remplacer, tache } from './aides';
+
+function moteurValider(yaml: string): Config {
+  const r = moteur.validerConfig(yaml);
+  if (!r.ok) throw new Error(r.erreurs.join(' ; '));
+  return r.config;
+}
 
 const RAISON = 'Une raison suffisamment longue pour dépasser les cinquante caractères.';
 const PHRASE = 'JE NE PEUX PAS DECALER';
@@ -224,5 +232,60 @@ describe('GET /v1/statut : phase, actions, engagements de demain, nuits', () => 
     expect(appareilPrincipal(config)).toBe('pc_linux');
     config.appareils.pc_windows!.comptesDeTravail = ['alice'];
     expect(appareilPrincipal(config)).toBe('pc_windows');
+  });
+});
+
+// Soirée au prorata (02/12, CDC §17) : config d'exemple avec EVENING_FREE réécrit (heure normale
+// coucher − 3 h = 18:30, soit 17:30Z ; rien fait coucher − 30 min = 21:00, soit 20:00Z).
+const EVENING_FREE_TOUT_OU_RIEN = `    quand:
+      tous:
+        - { heure: { apres: "$ouverture", decale_par: prix_du_report } }
+        - prioritaires_faites
+        - recap_fait
+    effets: {}
+    parametres: { ouverture: "$coucher - 2h" }`;
+const EVENING_FREE_PRORATA = `    quand:
+      heure:
+        apres: "$ouverture"
+        decale_par: prix_du_report
+        prorata: { rien_fait: "$coucher - 30min", plancher_bonus: "16:00" }
+    effets: {}
+    parametres: { ouverture: "$coucher - 3h" }`;
+
+describe('GET /v1/statut : soirée au prorata des P1/P2 (02/12)', () => {
+  const horloge = Horloge.a(MARDI.matin);
+  const api = client(horloge);
+  let web: string;
+
+  beforeEach(async () => {
+    const r = moteurValider(remplacer(exempleYaml, EVENING_FREE_TOUT_OU_RIEN, EVENING_FREE_PRORATA));
+    await installerConfig(r);
+    web = await creerJeton('interface', 'web');
+  });
+
+  it('1 P1 sur 2 faite : ouverture à mi-chemin, soirée ouverte malgré la P1 restante', async () => {
+    await poserTaches([
+      tache({ id: 'a', terminee: true, termineeLe: '2026-11-03T09:00:00Z' }),
+      tache({ id: 'b' }),
+    ]);
+    horloge.regler('2026-11-03T18:44:00Z');
+    const avant = await api.get('/v1/statut', web);
+    expect(avant.corps.journee.ouverture).toBe('2026-11-03T18:45:00Z');
+    expect(avant.corps.phase).toBe('journee');
+    horloge.regler('2026-11-03T18:46:00Z');
+    const apres = await api.get('/v1/statut', web);
+    expect(apres.corps.phase).toBe('soiree');
+    const pc = apres.corps.appareils.find((a: { nom: string }) => a.nom === 'pc_linux');
+    expect(pc.mode).toBe('EVENING_FREE');
+    expect(pc.parcours.find((m: { mode: string }) => m.mode === 'EVENING_FREE').conditions[0]).toMatchObject({
+      type: 'heure',
+      detail: '1/2 tâches P1/P2 faites',
+      vraie: true,
+    });
+  });
+
+  it('aucune faite : la soirée n\'ouvre qu\'à coucher − 30 min', async () => {
+    await poserTaches([tache({ id: 'a' }), tache({ id: 'b' })]);
+    expect((await api.get('/v1/statut', web)).corps.journee.ouverture).toBe('2026-11-03T20:00:00Z');
   });
 });

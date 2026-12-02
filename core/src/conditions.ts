@@ -1,6 +1,6 @@
 // Évaluation des conditions (docs/conception.md §2.6), avec une explication lisible.
 
-import type { Condition, Config, DateLocale, FaitsTodoist, FiltreTaches, Journee, Tache } from './types';
+import type { Condition, Config, DateLocale, FaitsTodoist, FiltreTaches, Journee, Prorata, Tache } from './types';
 import { resoudreExpression, type Repere } from './expressions';
 import { ajouterJours, lireInstant, local, MINUTE } from './temps';
 
@@ -108,11 +108,80 @@ export function repere(env: Environnement): Repere {
 
 export type ConditionHeure = Extract<Condition, { heure: unknown }>['heure'];
 
+// ─── Ouverture au prorata (02/12, CDC §17 « Soirée libre ») ──────────────────
+
+/** Tâches comptées par un prorata : `total`, dont `faites` ; `derniere` = la dernière cochée (ms), si connue. */
+export interface Avancement {
+  total: number;
+  faites: number;
+  derniere: number | null;
+}
+
+/**
+ * `prioritaires` : P1/P2 (todoist.prioritaires, hors étiquettes exclues, assignées à moi) ouvertes
+ * à échéance ≤ jour, plus les terminées du jour : échéance = jour (même cochée la veille), ou en
+ * retard et cochée depuis le lever. Une tâche faite en avance (échéance future) ne compte pas.
+ * `retards` : la photo des retards du jour ; une tâche absente des faits est réputée close.
+ */
+export function avancement(config: Config, faits: FaitsTodoist, jour: DateLocale, lever: number, taches: Prorata['taches']): Avancement {
+  let total = 0;
+  let faites = 0;
+  let derniere: number | null = null;
+  const compter = (t: Tache | undefined, faite: boolean) => {
+    total += 1;
+    if (!faite) return;
+    faites += 1;
+    if (t?.termineeLe) derniere = Math.max(derniere ?? -Infinity, lireInstant(t.termineeLe));
+  };
+  if (taches === 'retards') {
+    const parId = new Map(faits.taches.map((t) => [t.id, t]));
+    for (const id of faits.photosRetards[jour] ?? []) {
+      const t = parId.get(id);
+      compter(t, !t || t.terminee);
+    }
+    return { total, faites, derniere };
+  }
+  const exclues = config.todoist.etiquettesExclues;
+  for (const t of faits.taches) {
+    if (!t.assigneeAMoi || t.echeance === null || !config.todoist.prioritaires.includes(t.priorite)) continue;
+    if (t.etiquettes.some((e) => exclues.includes(e))) continue;
+    if (!t.terminee) {
+      if (t.echeance <= jour) compter(t, false);
+    } else if (t.echeance === jour || (t.echeance < jour && t.termineeLe !== null && lireInstant(t.termineeLe) >= lever)) {
+      compter(t, true);
+    }
+  }
+  return { total, faites, derniere };
+}
+
+/**
+ * Ouverture au prorata, avant le prix du report : `normale` si tout est fait ou si rien n'est
+ * compté ; `rienFait` (jamais avant `normale`) si rien n'est fait ; linéaire entre les deux,
+ * arrondie à la minute. Bonus : tout fait avant `normale` → dès la dernière cochée (minute
+ * suivante), pas avant `plancherBonus`.
+ */
+export function ouvertureAuProrata(p: Prorata, env: Environnement, normale: number): number {
+  const r = repere(env);
+  const a = avancement(env.config, env.faits, env.journee.date, r.lever, p.taches);
+  if (a.total === 0) return normale;
+  if (a.faites === a.total) {
+    if (p.plancherBonus === undefined || a.derniere === null || a.derniere >= normale) return normale;
+    const derniere = Math.ceil(a.derniere / MINUTE) * MINUTE;
+    return Math.min(normale, Math.max(derniere, resoudreExpression(p.plancherBonus, r)));
+  }
+  const zero = Math.max(resoudreExpression(p.rienFait, r), normale);
+  return Math.round((zero - (a.faites / a.total) * (zero - normale)) / MINUTE) * MINUTE;
+}
+
 export function bornes(h: ConditionHeure, env: Environnement): { apres?: number; avant?: number } {
   const r = repere(env);
   const decalage = h.decalePar === 'prix_du_report' ? env.journee.prixDuReportMin * MINUTE : 0;
+  const apres = (expression: string) => {
+    const normale = resoudreExpression(expression, r);
+    return (h.prorata ? ouvertureAuProrata(h.prorata, env, normale) : normale) + decalage;
+  };
   return {
-    ...(h.apres !== undefined && { apres: resoudreExpression(h.apres, r) + decalage }),
+    ...(h.apres !== undefined && { apres: apres(h.apres) }),
     ...(h.avant !== undefined && { avant: resoudreExpression(h.avant, r) }),
   };
 }

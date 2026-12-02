@@ -90,6 +90,13 @@ const schemaHeure = z.strictObject({
   apres: expression.optional(),
   avant: expression.optional(),
   decale_par: z.literal('prix_du_report').optional(),
+  prorata: z
+    .strictObject({
+      taches: z.enum(['prioritaires', 'retards']).default('prioritaires'),
+      rien_fait: expression,
+      plancher_bonus: expression.optional(),
+    })
+    .optional(),
 });
 
 const schemaNombreDeTaches = z.strictObject({
@@ -144,11 +151,19 @@ function lireCondition(v: unknown, chemin: Chemin, signaler: Signaler): Conditio
         signaler([...ici, 'decale_par'], 'decale_par décale la borne apres, qui est absente');
         return undefined;
       }
+      if (h.prorata !== undefined && h.apres === undefined) {
+        signaler([...ici, 'prorata'], 'prorata module la borne apres (heure normale), qui est absente');
+        return undefined;
+      }
+      const p = h.prorata;
       return {
         heure: {
           ...(h.apres !== undefined && { apres: h.apres }),
           ...(h.avant !== undefined && { avant: h.avant }),
           ...(h.decale_par !== undefined && { decalePar: h.decale_par }),
+          ...(p !== undefined && {
+            prorata: { taches: p.taches, rienFait: p.rien_fait, ...(p.plancher_bonus !== undefined && { plancherBonus: p.plancher_bonus }) },
+          }),
         },
       };
     }
@@ -755,7 +770,8 @@ const CLES_CONNUES = [
   'calendrier', 'routine', 'du', 'au', 'todoist', 'etiquette_planning', 'etiquette_recap', 'recap_tolerance_jours',
   'prioritaires', 'etiquettes_exclues', 'prix_du_report', 'par_report', 'plafond', 'commentaire_min', 'deadline',
   'reports_max', 'jours_minimum', 'plafond_quotidien', 'plafonds_apps', 'temps_actif', 'marge', 'exemptions', 'app', 'attentes_s', 'delai_nouvelle_tache',
-  'expiration_question_s', 'intervalle_question', 'pc', 'apres', 'avant', 'decale_par', 'filtre', 'au_plus',
+  'expiration_question_s', 'intervalle_question', 'pc', 'apres', 'avant', 'decale_par', 'prorata', 'taches', 'rien_fait',
+  'plancher_bonus', 'filtre', 'au_plus',
   'priorites', 'etiquettes_incluses', 'verification', 'mesure', 'synchro', 'xiaomi', 'hevy', 'google_agenda', 'agenda',
 ];
 

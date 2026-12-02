@@ -2,6 +2,7 @@
 // Une journée D va de lever(D) à lever(D+1) : la nuit appartient au jour du soir.
 
 import type {
+  Condition,
   Config,
   Instant,
   Contexte,
@@ -15,7 +16,8 @@ import type {
   Routine,
   SurchargeEngagement,
 } from './types';
-import { resoudreExpression } from './expressions';
+import { bornes, type ConditionHeure } from './conditions';
+import { resoudreExpression, variableDe } from './expressions';
 import { prixDuReport } from './report';
 import {
   ajouterJours,
@@ -430,16 +432,39 @@ export function instantCoucher(nuit: DateLocale, heure: string, fuseau: string):
 
 // ─── Journée ──────────────────────────────────────────────────────────────────
 
-/** Ouverture : paramètre `ouverture` du premier mode actif qui en a un, plus le prix du report. */
-function ouverture(contexte: Contexte, date: DateLocale, leverD: number, coucher: number, prixMin: number): number {
+/** Conditions d'heure d'une conjonction (`tous` imbriqués compris) dont la borne `apres` cite `$ouverture`. */
+function heuresDOuverture(conditions: Condition[]): ConditionHeure[] {
+  return conditions.flatMap((c): ConditionHeure[] => {
+    if (typeof c !== 'object') return [];
+    if ('tous' in c) return heuresDOuverture(c.tous);
+    if ('heure' in c && c.heure.apres !== undefined && variableDe(c.heure.apres) === 'ouverture') return [c.heure];
+    return [];
+  });
+}
+
+/**
+ * Ouverture : paramètre `ouverture` du premier mode actif qui en a un, plus le prix du report.
+ * Si une condition d'heure de ce mode qui cite `$ouverture` a un `prorata` (02/12), l'ouverture
+ * est celle que jugent ses conditions : la plus tardive de leurs bornes `apres` (dimanche : P1/P2
+ * et retards). Jamais après le coucher.
+ */
+function ouverture(contexte: Contexte, base: Journee): number {
   const { config } = contexte;
+  const { date, fuseau } = base;
   const { routine } = routineDuJour(config, date);
   const jour = jourSemaine(date);
+  const leverD = lireInstant(base.lever);
+  const coucher = lireInstant(base.coucherApplique);
   for (const mode of modesActifs(routine, jour)) {
     const parametres = parametresDuMode(config, routine, mode, jour);
     if (parametres.ouverture === undefined) continue;
-    const t = resoudreExpression(parametres.ouverture, { date, fuseau: routine.fuseau, lever: leverD, coucher, parametres });
-    return Math.min(t + prixMin * MINUTE, coucher);
+    const heures = heuresDOuverture([config.modes[mode]!.quand, ...(routine.jours[jour]?.conditionsEnPlus?.[mode] ?? [])]);
+    if (heures.some((h) => h.prorata !== undefined)) {
+      const env = { config, faits: contexte.faits, journee: base, instant: leverD, parametres };
+      return Math.min(Math.max(...heures.map((h) => bornes(h, env).apres!)), coucher);
+    }
+    const t = resoudreExpression(parametres.ouverture, { date, fuseau, lever: leverD, coucher, parametres });
+    return Math.min(t + base.prixDuReportMin * MINUTE, coucher);
   }
   return coucher;
 }
@@ -452,7 +477,7 @@ export function journee(contexte: Contexte, date: DateLocale): Journee {
   const leverSuivant = lever(contexte, lendemain);
   const coucher = coucherApplique(contexte, date);
   const prixMin = prixDuReport(config, contexte.faits, date, routine.fuseau);
-  return {
+  const base: Journee = {
     date,
     routine: nom,
     fuseau: routine.fuseau,
@@ -461,12 +486,13 @@ export function journee(contexte: Contexte, date: DateLocale): Journee {
     leverSuivant: ecrireInstant(leverSuivant),
     coucherPrevu: ecrireInstant(coucherPrevu(contexte, date)),
     coucherApplique: ecrireInstant(coucher),
-    ouverture: ecrireInstant(ouverture(contexte, date, leverD, coucher, prixMin)),
+    ouverture: ecrireInstant(coucher),
     prixDuReportMin: prixMin,
     // Dette prévue : comptée sur le lever prévu (le plan), endormissement déduit.
     detteNuitMin: config.sommeil.cibleMin - ((leverPrevu(contexte, lendemain) - coucher) / MINUTE - reglagesDuLever(config).endormissementMin),
     decisionDeNuitPrise: contexte.exceptions.some((e) => e.pendantNuit && (e.nuitDecision ?? nuitDe(e.demande)) === date),
   };
+  return { ...base, ouverture: ecrireInstant(ouverture(contexte, base)) };
 }
 
 /** La journée D telle que lever(D) ≤ maintenant < lever(D+1). */

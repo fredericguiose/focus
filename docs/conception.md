@@ -109,11 +109,13 @@ modes:
     effets: { bloque: tout, fermer_comptes_hors_travail: true }
     sessions: interdites
   EVENING_FREE:
+    # 02/12 : au prorata des P1/P2 faites, plus de porte tout-ou-rien (`prioritaires_faites` et
+    # `recap_fait` restent au vocabulaire)
     quand:
-      tous:
-        - { heure: { apres: "$ouverture", decale_par: prix_du_report } }
-        - prioritaires_faites
-        - recap_fait
+      heure:
+        apres: "$ouverture"
+        decale_par: prix_du_report
+        prorata: { taches: prioritaires, rien_fait: "$coucher - 30min", plancher_bonus: "16:00" }
     effets: {}
   WORK:
     quand: toujours
@@ -131,6 +133,7 @@ modes:
 |---|---|
 | `toujours` | toujours |
 | `heure: { apres, avant }` | l'instant est ≥ `apres` et < `avant` (bornes facultatives), dans la journée courante (§3.1). `decale_par: prix_du_report` ajoute le prix du report à `apres`. Les expressions `$…` et les **paramètres** du mode (`$ouverture`) sont résolus. |
+| `heure: { apres, prorata: { taches, rien_fait, plancher_bonus } }` | (02/12) `apres` devient l'heure **normale**, atteinte quand toutes les tâches comptées sont faites ; aucune faite : `rien_fait` (ex. `"$coucher - 30min"`, jamais avant l'heure normale) ; entre les deux, linéaire selon la part faite, arrondie à la minute. Toutes faites avant l'heure normale : dès la dernière cochée (minute suivante), pas avant `plancher_bonus` (facultatif ; absent : pas de bonus). Aucune tâche comptée : heure normale, sans bonus. `taches: prioritaires` (défaut) : P1/P2 (`todoist.prioritaires`, hors étiquettes exclues, assignées à moi) ouvertes à échéance ≤ jour, et terminées du jour (échéance = jour, ou en retard et cochée depuis le lever ; faite en avance : hors compte). `taches: retards` : la photo des retards du jour. Le prix du report (`decale_par`) s'ajoute ensuite. `journee.ouverture` suit cette borne (la plus tardive si plusieurs conditions d'heure citent `$ouverture`, ex. dimanche). |
 | `planning_fait` | aucune tâche non terminée portant l'étiquette `todoist.etiquette_planning` avec une échéance ≤ jour courant |
 | `recap_fait` | aucune tâche non terminée portant l'étiquette `todoist.etiquette_recap` avec une échéance ≤ jour courant − `todoist.recap_tolerance_jours` (défaut 1) |
 | `prioritaires_faites` | aucune tâche non terminée, échéance **≤ jour courant** (du jour **et en retard** : une P1/P2 en retard bloque la soirée, décision du propriétaire), priorité dans `todoist.prioritaires` (défaut `[p1, p2]`), hors étiquettes `todoist.etiquettes_exclues` et hors tâches non assignées à l'utilisateur |

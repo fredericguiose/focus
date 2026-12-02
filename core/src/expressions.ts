@@ -40,7 +40,8 @@ export function variableDe(texte: string): string | undefined {
 export function expressionsDe(condition: Condition): string[] {
   if (typeof condition === 'string') return [];
   if ('heure' in condition) {
-    return [condition.heure.apres, condition.heure.avant].filter((e): e is string => e !== undefined);
+    const { apres, avant, prorata } = condition.heure;
+    return [apres, avant, prorata?.rienFait, prorata?.plancherBonus].filter((e): e is string => e !== undefined);
   }
   if ('tous' in condition) return condition.tous.flatMap(expressionsDe);
   if ('unParmi' in condition) return condition.unParmi.flatMap(expressionsDe);

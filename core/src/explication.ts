@@ -10,11 +10,13 @@ import type {
   DateLocale,
   Journee,
   ModeExplique,
+  Prorata,
   SortieMode,
   Tache,
   TypeConditionExpliquee,
 } from './types';
 import {
+  avancement,
   bornes,
   juger,
   planningRestant,
@@ -118,6 +120,14 @@ function detailPrioritaires(taches: Tache[], jour: DateLocale): string {
   return enRetard === 0 ? total : `${total} dont ${enRetard} en retard`;
 }
 
+/** « 1/3 tâches P1/P2 faites (17:00 si toutes) » ; sans tâche comptée : heure normale. */
+function detailProrata(p: Prorata, env: Environnement): string {
+  const a = avancement(env.config, env.faits, env.journee.date, lireInstant(env.journee.lever), p.taches);
+  const quoi = p.taches === 'retards' ? 'retards' : `tâches ${prioritesLisibles(env.config)}`;
+  if (a.total === 0) return `aucune ${p.taches === 'retards' ? 'tâche en retard' : `tâche ${prioritesLisibles(env.config)}`} : heure normale`;
+  return `${a.faites}/${a.total} ${quoi} faites`;
+}
+
 // ─── Feuilles ─────────────────────────────────────────────────────────────────
 
 function feuilleHeure(h: ConditionHeure, env: Environnement, nie: boolean): Feuille {
@@ -137,7 +147,11 @@ function feuilleHeure(h: ConditionHeure, env: Environnement, nie: boolean): Feui
   const libelle = b.apres !== undefined && b.avant !== undefined
     ? `De ${debut} à ${fin}`
     : b.apres !== undefined ? `${nom} à ${debut}` : `Avant ${fin}`;
-  const detail = reportMin > 0 && b.apres !== undefined ? `+${reportMin} min de report` : null;
+  const morceaux = [
+    h.prorata && b.apres !== undefined ? detailProrata(h.prorata, env) : null,
+    reportMin > 0 && b.apres !== undefined ? `+${reportMin} min de report` : null,
+  ].filter((m): m is string => m !== null);
+  const detail = morceaux.length > 0 ? morceaux.join(', ') : null;
 
   let a: number | null;
   let finA: number | null;
