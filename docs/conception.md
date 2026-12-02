@@ -345,6 +345,16 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   nuit consommée ; API : `nuit_decision`). L'API l'expose en `friction_manquante` : l'interface demande l'aperçu
   sans la raison et n'affiche pas ce cas comme un refus.
 - Plusieurs exceptions de la même nuit s'appliquent dans l'ordre de création.
+- **Le jour même** (02/12, CDC §17) : une fois le lever du jour D passé, ajouter, retirer ou
+  décaler un engagement de D reste possible tant que son heure n'est pas passée (`heure`, sinon
+  `reveil` ; sans heure : jusqu'au coucher de D). Heure passée : refus « « Sport » était à 06:00 :
+  heure passée, engagement manqué ». Une nouvelle heure déjà passée est refusée. Le lever de D
+  est passé : ces exceptions ne comptent pas pour lui (`engagementsDuJour(…, auLever)` ignore
+  les exceptions créées à partir de la borne du lever qu'elles visent), donc ni le lever ni le
+  coucher ne bougent ; elles servent au suivi (retiré = `saute_declare`). Friction : `raison`
+  pour retirer ou repousser un obligatoire, `aucune` sinon. Un jour fini : « le 4 nov. est passé ».
+  Avant le 02/12, un engagement du jour n'était plus modifiable une fois levé (« la nuit du … est
+  passée »). Pendant la nuit d'avant (avant le lever), les règles de nuit ci-dessus s'appliquent.
 
 ### 3.5 Prix du report (jour D)
 Pour chaque report de la liste `faits.reports` daté du jour D (local), d'une tâche de priorité
@@ -790,6 +800,8 @@ Champs calculés à partir de la journée courante J (contrat partagé avec la w
 - `reports_coucher_semaine` (02/12) : `{ debut, fin, nombre, alerte, reports: [{ nuit, le, avant,
   apres, raison }] }`, couchers repoussés des nuits de la semaine (découpage de la dette : du
   dimanche soir au samedi soir) ; `alerte` au-delà de 2, pour le bilan.
+- `engagements_du_jour` (02/12) : `engagementsPrevus(contexte, J)`, même forme que
+  `engagements_demain` : ce qu'on peut encore retirer ou décaler avant l'heure.
 - `engagements_demain` : `engagementsPrevus(contexte, J + 1)` du moteur, exceptions appliquées
   (un engagement décalé garde l'origine `routine`). `nom` : libellé pour une exception `ajoute`,
   sinon l'identifiant avec une majuscule. `obligatoire` : retirer ou repousser demande une raison ;

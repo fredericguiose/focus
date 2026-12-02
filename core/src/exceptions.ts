@@ -189,6 +189,67 @@ function coucherAFiger(contexte: Contexte, ctxApres: Contexte, d: DemandeExcepti
 }
 
 /**
+ * Changer un engagement le jour même (02/12, CDC §17) : une fois le jour D commencé (lever passé),
+ * ajouter, retirer ou décaler un engagement de D est possible tant que son heure n'est pas passée
+ * (sans heure : jusqu'au coucher de D) ; heure passée = refus, l'engagement est manqué. Le lever
+ * de D est passé : le changement ne touche ni au lever ni au coucher (`engagementsDuJour` au
+ * lever ignore ces exceptions) ; il ne sert qu'au suivi (retiré = « sauté déclaré »). Friction :
+ * raison pour retirer ou repousser un obligatoire, rien sinon. Undefined : pas le jour même.
+ */
+function prixMemeJour(contexte: Contexte, d: DemandeException, friction: FrictionFournie | undefined): PrixException | undefined {
+  if (d.type !== 'ajoute' && d.type !== 'retire' && d.type !== 'decale') return undefined;
+  const t = lireInstant(contexte.maintenant);
+  const jour = journee(contexte, d.date);
+  if (t < lireInstant(jour.lever)) return undefined;
+  const simulee: Exception = { id: '(aperçu)', demande: d, creeeLe: contexte.maintenant, pendantNuit: false };
+  const ctxApres: Contexte = { ...contexte, exceptions: [...contexte.exceptions, simulee] };
+  const invalide = motifInvalide(contexte, d) ?? reveilSousLePlancher(contexte, d, ctxApres);
+  const apres = invalide ? jour : journee(ctxApres, d.date);
+  const parNature = !invalide && desserreParNature(contexte, d);
+  const bilan = {
+    resserre: !invalide && !parNature && d.type !== 'retire',
+    coucherAvant: jour.coucherApplique,
+    coucherApres: apres.coucherApplique,
+    leverAvant: jour.leverSuivant,
+    leverApres: apres.leverSuivant,
+    detteAvantMin: jour.detteNuitMin,
+    detteApresMin: apres.detteNuitMin,
+  };
+  const refuse = (motif: string, f: PrixException['friction'] = 'aucune', manquante = false): PrixException => ({
+    admissible: false,
+    motifRefus: motif,
+    friction: f,
+    ...(manquante ? { frictionManquante: true } : {}),
+    ...bilan,
+  });
+  const accepte = (f: PrixException['friction']): PrixException => ({ admissible: true, friction: f, ...bilan });
+
+  if (t >= lireInstant(jour.leverSuivant)) return refuse(`le ${dateCourte(d.date)} est passé`);
+  if (invalide) return refuse(invalide);
+  const heure = (minutes: number) => instantLocal(d.date, minutes, jour.fuseau);
+  if (d.type !== 'ajoute') {
+    const e = engagementsDuJour(contexte, d.date).find((x) => x.id === d.engagement)!;
+    const nom = `« ${d.engagement.charAt(0).toUpperCase()}${d.engagement.slice(1)} »`;
+    const prevu = e.heureMin ?? e.reveilMin;
+    if (prevu !== undefined && t >= heure(prevu)) {
+      return refuse(`${nom} était à ${local(heure(prevu), jour.fuseau).heure} : heure passée, engagement manqué`);
+    }
+    if (prevu === undefined && t >= lireInstant(jour.coucherApplique)) {
+      return refuse(`${nom} n'avait pas d'heure et la journée du ${dateCourte(d.date)} est finie : engagement manqué`);
+    }
+  }
+  const nouvelle = d.type === 'retire' ? undefined : d.type === 'decale' ? d.heure : (d.heure ?? d.reveil);
+  if (nouvelle !== undefined && heure(minutesDe(nouvelle)) <= t) return refuse(`${nouvelle} est déjà passé`);
+  // Garde-fou : la journée en cours ne change jamais sous les pieds.
+  if (apres.lever !== jour.lever || apres.coucherApplique !== jour.coucherApplique) {
+    return refuse('ce changement déplacerait le lever ou le coucher du jour, déjà fixés');
+  }
+  if (!parNature || facultatif(contexte, d)) return accepte('aucune');
+  const manque = raisonManquante(friction);
+  return manque ? refuse(manque, 'raison', true) : accepte('raison');
+}
+
+/**
  * Les contrôles sont ordonnés : si le motif de refus porte sur la friction, tout le reste est
  * admissible. Desserrer exige une raison (friction 'raison'), avant comme après l'ouverture ;
  * après, le plafond de sommeil descend au plancher de nuit. Un coucher repoussé après l'ouverture
@@ -201,6 +262,8 @@ export function prixException(contexte: Contexte, demande: DemandeException, fri
   const { sommeil } = contexte.config;
   const t = lireInstant(contexte.maintenant);
   verifierForme(demande);
+  const memeJour = prixMemeJour(contexte, demande, friction);
+  if (memeJour) return memeJour;
   const nuit = nuitDe(demande);
   const avant = journee(contexte, nuit);
   const simulee: Exception = { id: '(aperçu)', demande, creeeLe: contexte.maintenant, pendantNuit: false };

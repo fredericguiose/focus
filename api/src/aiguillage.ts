@@ -6,6 +6,7 @@ const CHAMPS = [
   'phase',
   'aujourdhui',
   'engagements_verifies',
+  'engagements_du_jour',
   'engagements_demain',
   'sessions',
   'sessions_du_jour',

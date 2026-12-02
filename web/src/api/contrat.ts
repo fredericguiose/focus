@@ -378,6 +378,8 @@ export interface ReponseStatut {
   actions?: ActionsStatut;
   /** Couchers repoussés de la semaine (02/12) ; `alerte` au-delà de 2, pour le bilan. */
   reports_coucher_semaine?: ReportsCoucherSemaine;
+  /** Engagements du jour courant (02/12) : retirer ou décaler avant leur heure. */
+  engagements_du_jour?: EngagementDemain[];
   engagements_demain?: EngagementDemain[];
   /** Date civile du jour (fuseau de la journée). */
   aujourdhui?: DateLocale;

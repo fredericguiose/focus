@@ -92,6 +92,7 @@ export interface StatutFil {
   phase?: Phase;
   actions?: ActionsStatut;
   reports_coucher_semaine?: ReponseStatut['reports_coucher_semaine'];
+  engagements_du_jour?: EngagementDemain[];
   engagements_demain?: EngagementDemain[];
   aujourdhui?: string;
   engagements_verifies?: ReponseStatut['engagements_verifies'];
@@ -194,6 +195,7 @@ export function statutDepuisFil(s: StatutFil): ReponseStatut {
     ...(s.phase ? { phase: s.phase } : {}),
     ...(s.actions ? { actions: s.actions } : {}),
     ...(s.reports_coucher_semaine ? { reports_coucher_semaine: s.reports_coucher_semaine } : {}),
+    ...(s.engagements_du_jour ? { engagements_du_jour: s.engagements_du_jour } : {}),
     ...(s.engagements_demain ? { engagements_demain: s.engagements_demain } : {}),
     ...(s.aujourdhui ? { aujourdhui: s.aujourdhui } : {}),
     ...(s.engagements_verifies ? { engagements_verifies: s.engagements_verifies } : {}),

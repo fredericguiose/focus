@@ -204,3 +204,38 @@ describe('exceptions — revue du 01/11', () => {
     expect(statut.corps.journee.decision_de_nuit_prise).toBe(false);
   });
 });
+
+describe('changer un engagement le jour même (02/12)', () => {
+  // Mercredi 04/11 (Paris, UTC+1) : sport 06:00 (réveil 05:30), travail réveil 06:30 ; lever 05:30.
+  const horloge = Horloge.a('2026-11-04T04:40:00Z'); // 05:40, levé
+  const api = client(horloge);
+  let web: string;
+
+  beforeEach(async () => {
+    horloge.regler('2026-11-04T04:40:00Z');
+    await installerConfig();
+    web = await creerJeton('interface', 'web');
+  });
+
+  it('avant son heure : retiré avec une raison ; la journée garde son lever ; statut à jour', async () => {
+    const avant = await api.get('/v1/statut', web);
+    expect(avant.corps.engagements_du_jour.map((e: { id: string }) => e.id)).toEqual(['sport', 'travail']);
+    const sans = await api.post('/v1/exceptions', web, { type: 'retire', date: '2026-11-04', engagement: 'sport' });
+    expect(sans.statut).toBe(422);
+    expect(sans.corps.prix).toMatchObject({ friction: 'raison', friction_manquante: true });
+    const r = await api.post('/v1/exceptions', web, { type: 'retire', date: '2026-11-04', engagement: 'sport', raison: RAISON });
+    expect(r.statut).toBe(201);
+    const apres = await api.get('/v1/statut', web);
+    expect(apres.corps.journee).toMatchObject({ date: '2026-11-04', lever: '2026-11-04T04:30:00Z', coucher_applique: avant.corps.journee.coucher_applique });
+    expect(apres.corps.engagements_du_jour.map((e: { id: string }) => e.id)).toEqual(['travail']);
+    expect(apres.corps.engagements_verifies).toContainEqual({ date: '2026-11-04', engagement: 'sport', nom: 'Sport', statut: 'saute_declare' });
+  });
+
+  it('heure passée : 422, engagement manqué, rien d\'enregistré', async () => {
+    horloge.regler('2026-11-04T05:05:00Z');
+    const r = await api.post('/v1/exceptions', web, { type: 'retire', date: '2026-11-04', engagement: 'sport', raison: RAISON });
+    expect(r.statut).toBe(422);
+    expect(r.corps.message).toBe('« Sport » était à 06:00 : heure passée, engagement manqué');
+    expect(await nombre()).toBe(0);
+  });
+});

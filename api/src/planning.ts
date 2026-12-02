@@ -439,6 +439,8 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     phase,
     actions: actionsPossibles(journee, phase),
     reports_coucher_semaine: reportsCoucherSemaine(deps.moteur, contexte, journee.date),
+    // 02/12 : un engagement du jour se retire ou se décale avant son heure (CDC §17).
+    engagements_du_jour: deps.moteur.engagementsPrevus(contexte, journee.date).map(vueEngagement),
     engagements_demain: deps.moteur.engagementsPrevus(contexte, ajouterJours(journee.date, 1)).map(vueEngagement),
     nuits,
     dette_cumulee_min: nuits.reduce((total, n) => total + n.dette_min, 0),

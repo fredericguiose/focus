@@ -128,9 +128,19 @@ export function nuitDe(demande: DemandeException): DateLocale {
   return 'nuit' in demande ? demande.nuit : ajouterJours(demande.date, -1);
 }
 
-export function engagementsDuJour(contexte: Contexte, date: DateLocale): EngagementDuJour[] {
+/**
+ * Engagements du jour D, exceptions appliquées dans l'ordre de création. `auLever` : seulement
+ * celles créées avant le lever qu'elles visent (02/12) — dès qu'une exception est créée à ou après
+ * la borne du lever de D (plus tôt des réveils, plafonnée par le reveil_libre), elle et les
+ * suivantes ne comptent plus pour le lever : retirer le cours de 07:00 à 06:30, une fois levé, ne
+ * change ni le lever de D ni la journée en cours. Elles comptent pour tout le reste.
+ */
+export function engagementsDuJour(contexte: Contexte, date: DateLocale, auLever = false): EngagementDuJour[] {
   const { routine } = routineDuJour(contexte.config, date);
   const jour = jourSemaine(date);
+  const plafond = reveilLibre(contexte.config, routine);
+  const borne = (liste: EngagementDuJour[]) =>
+    instantLocal(date, Math.min(plafond, ...liste.map((e) => e.reveilMin).filter((r): r is number => r !== undefined)), routine.fuseau);
   let liste: EngagementDuJour[] = (routine.jours[jour]?.engagements ?? []).map((id) => {
     const e = engagementEffectif(contexte.config, routine, id, jour)!;
     return sansIndefinis({
@@ -141,8 +151,9 @@ export function engagementsDuJour(contexte: Contexte, date: DateLocale): Engagem
       origine: 'routine' as const,
     });
   });
-  for (const { demande: d } of exceptionsTriees(contexte.exceptions)) {
+  for (const { demande: d, creeeLe } of exceptionsTriees(contexte.exceptions)) {
     if (!('date' in d) || d.date !== date) continue;
+    if (auLever && lireInstant(creeeLe) >= borne(liste)) break;
     if (d.type === 'ajoute') {
       liste.push(sansIndefinis({
         id: d.libelle,
@@ -257,7 +268,7 @@ function bornesDuBloc(contexte: Contexte, debut: DateLocale, n: number): BorneDu
     const date = ajouterJours(debut, i);
     const { routine } = routineDuJour(contexte.config, date);
     const plafond = reveilLibre(contexte.config, routine);
-    const reveils = engagementsDuJour(contexte, date)
+    const reveils = engagementsDuJour(contexte, date, true)
       .map((e) => e.reveilMin)
       .filter((r): r is number => r !== undefined);
     const plusTot = reveils.length > 0 ? Math.min(...reveils) : undefined;

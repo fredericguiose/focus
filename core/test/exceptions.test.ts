@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { lireConfig } from '../src/config';
 import { prixException, reportsDuCoucher } from '../src/exceptions';
-import { journee, journeeCourante } from '../src/journee';
+import { engagementsPrevus, journee, journeeCourante } from '../src/journee';
+import { verifierEngagements } from '../src/verification';
 import { lireInstant } from '../src/temps';
 import type { Exception } from '../src/types';
 import { contexte, EXEMPLE, exception, remplacer } from './aides';
@@ -154,7 +155,9 @@ describe('exceptions — engagements', () => {
       "pas d'engagement « Sport » le 3 nov.",
     );
     const tard = prixException(contexte('2026-11-04T05:00:00Z'), { type: 'retire', date: '2026-11-04', engagement: 'sport' });
-    expect(tard.motifRefus).toBe('la nuit du 3 nov. est passée');
+    expect(tard.motifRefus).toBe('« Sport » était à 06:00 : heure passée, engagement manqué');
+    const lendemain = prixException(contexte('2026-11-05T09:00:00Z'), { type: 'retire', date: '2026-11-04', engagement: 'sport' });
+    expect(lendemain.motifRefus).toBe('le 4 nov. est passé');
   });
 
   it('donner une heure à un engagement sans heure : resserrer, libre, réveil fixé', () => {
@@ -443,5 +446,60 @@ describe('reports du coucher (02/12) : compteur pour le bilan', () => {
       { nuit: NUIT, exception: e3.id, le: e3.creeeLe, avant: '2026-11-02T21:45:00Z', apres: '2026-11-02T22:30:00Z', raison: RAISON },
     ]);
     expect(reportsDuCoucher(c, NUIT, '2026-11-08')).toHaveLength(3);
+  });
+});
+
+describe('exceptions — changer un engagement le jour même (02/12)', () => {
+  // Mercredi 04/11 (Paris, UTC+1) : sport 06:00 (réveil 05:30), travail réveil 06:30 ; lever 05:30 (04:30Z).
+  const MER = '2026-11-04';
+  const LEVE = '2026-11-04T04:40:00Z'; // 05:40, levé, sport à 06:00
+  const retireSport = { type: 'retire' as const, date: MER, engagement: 'sport' };
+  const decaleSport = (heure: string) => ({ type: 'decale' as const, date: MER, engagement: 'sport', heure });
+
+  it('avant l\'heure : retirer un obligatoire demande une raison ; lever et coucher du jour inchangés', () => {
+    const sans = prixException(contexte(LEVE), retireSport);
+    expect(sans).toMatchObject({ admissible: false, friction: 'raison', frictionManquante: true, resserre: false });
+    const ok = prixException(contexte(LEVE), retireSport, MOTIF);
+    expect(ok).toMatchObject({ admissible: true, friction: 'raison', coucherAvant: ok.coucherApres, leverAvant: ok.leverApres });
+    expect(ok.nuitDecision).toBeUndefined();
+  });
+
+  it('heure passée : refus, engagement manqué (y compris un engagement à réveil seul)', () => {
+    expect(prixException(contexte('2026-11-04T05:00:00Z'), retireSport, MOTIF).motifRefus).toBe('« Sport » était à 06:00 : heure passée, engagement manqué');
+    const travail = { type: 'retire' as const, date: MER, engagement: 'travail' };
+    expect(prixException(contexte('2026-11-04T05:20:00Z'), travail, MOTIF).admissible).toBe(true);
+    expect(prixException(contexte('2026-11-04T05:30:00Z'), travail, MOTIF).motifRefus).toBe('« Travail » était à 06:30 : heure passée, engagement manqué');
+  });
+
+  it('décaler : plus tard = raison, plus tôt = libre ; une nouvelle heure passée est refusée', () => {
+    expect(prixException(contexte(LEVE), decaleSport('18:00'), MOTIF)).toMatchObject({ admissible: true, friction: 'raison' });
+    expect(prixException(contexte(LEVE), decaleSport('18:00'))).toMatchObject({ admissible: false, frictionManquante: true });
+    expect(prixException(contexte(LEVE), decaleSport('05:50'))).toMatchObject({ admissible: true, friction: 'aucune', resserre: true });
+    expect(prixException(contexte(LEVE), decaleSport('05:35')).motifRefus).toBe('05:35 est déjà passé');
+  });
+
+  it('ajouter un engagement plus tard dans la journée : libre ; à une heure passée, refusé', () => {
+    const ajoute = (heure: string) => ({ type: 'ajoute' as const, date: MER, libelle: 'dentiste', heure, preparationMin: 30 });
+    expect(prixException(contexte('2026-11-04T09:00:00Z'), ajoute('16:00'))).toMatchObject({ admissible: true, friction: 'aucune', resserre: true });
+    expect(prixException(contexte('2026-11-04T09:00:00Z'), ajoute('09:30')).motifRefus).toBe('09:30 est déjà passé');
+  });
+
+  it('enregistré : la journée garde son lever, le sport n\'est plus prévu et compte « sauté déclaré »', () => {
+    const c = contexte('2026-11-04T04:41:00Z', { exceptions: [exception(retireSport, LEVE)] });
+    expect(journeeCourante(c)).toMatchObject({ date: MER, lever: '2026-11-04T04:30:00Z' });
+    expect(journee(c, '2026-11-03').coucherApplique).toBe(journee(contexte(LEVE), '2026-11-03').coucherApplique);
+    expect(engagementsPrevus(c, MER).map((e) => e.id)).toEqual(['travail']);
+    expect(verifierEngagements(c, [], MER, MER)).toEqual([{ date: MER, engagement: 'sport', nom: 'Sport', statut: 'saute_declare' }]);
+  });
+
+  it('pendant la nuit d\'avant (avant le lever), la règle de la nuit s\'applique toujours : le lever recule', () => {
+    const p = prixException(contexte('2026-11-04T02:00:00Z'), retireSport, MOTIF); // 03:00, nuit du 3
+    expect(p).toMatchObject({ admissible: true, friction: 'raison' });
+    expect(lireInstant(p.leverApres)).toBeGreaterThan(lireInstant(p.leverAvant));
+  });
+
+  it('un engagement facultatif se retire le jour même sans raison', () => {
+    const cfg = lireConfig(remplacer(EXEMPLE, 'sport: { heure: "06:00", preparation: 30, verification: { mesure: seance } }', 'sport: { heure: "06:00", preparation: 30, obligatoire: false }'));
+    expect(prixException(contexte(LEVE, { config: cfg }), retireSport)).toMatchObject({ admissible: true, friction: 'aucune' });
   });
 });
