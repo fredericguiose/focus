@@ -242,7 +242,7 @@ export interface Exception {
   demande: DemandeException;
   creeeLe: Instant;
   raison?: string;
-  /** Vrai si demandée après l'ouverture de la soirée (décision de nuit). */
+  /** Vrai pour une décision de nuit : coucher repoussé après l'ouverture de la soirée. */
   pendantNuit: boolean;
   /**
    * Décision de nuit : la nuit qu'elle a desserrée (la nuit en cours, qui n'est pas toujours celle
@@ -254,18 +254,30 @@ export interface Exception {
 
 export interface FrictionFournie {
   raison?: string;
+  /** Plus exigée depuis le 02/12 (ignorée) ; gardée pour la web app, à retirer avec elle. */
   phrase?: string;
 }
 
 export interface PrixException {
   admissible: boolean;
   motifRefus?: string;
-  /** 'raison' : desserrer avant l'ouverture ; 'raison_phrase' : décision de nuit. */
+  /**
+   * 'raison' : tout desserrage d'un engagement obligatoire ou du coucher. 'raison_phrase' n'est
+   * plus produite depuis le 02/12 (plus de phrase) ; gardée pour la web app, à retirer avec elle.
+   */
   friction: 'aucune' | 'raison' | 'raison_phrase';
   /** Vrai si seule la friction manque : tout le reste est admissible. */
   frictionManquante?: boolean;
-  /** Décision de nuit acceptée : la nuit qu'elle consomme (à enregistrer avec l'exception). */
+  /**
+   * Décision de nuit acceptée (coucher repoussé après l'ouverture) : la nuit qu'elle desserre, à
+   * enregistrer avec l'exception (`pendantNuit: true`). 02/12 : autant que voulu, chacune journalisée.
+   */
   nuitDecision?: DateLocale;
+  /**
+   * 02/12 : la nuit en cours a commencé et le changement reculerait son coucher. Le verrou ne se
+   * rouvre pas : enregistrer aussi `avancer_coucher` (nuit, a) pour qu'elle garde ce coucher.
+   */
+  coucherFige?: { nuit: DateLocale; a: Instant };
   /**
    * 04/11 : le lever obtenu est plus tôt que celui que la demande vise (engagement décalé ou
    * retiré) : `voulu` = lever sans plafond, `cause` = la règle qui le rogne (régularité des
@@ -279,6 +291,17 @@ export interface PrixException {
   leverApres: Instant;
   detteAvantMin: number;
   detteApresMin: number;
+}
+
+/** Un coucher repoussé (02/12) : chaque report compte en dette et se relit au bilan. */
+export interface ReportDuCoucher {
+  nuit: DateLocale;
+  exception: string;
+  le: Instant;
+  /** Coucher appliqué juste avant et juste après l'exception. */
+  avant: Instant;
+  apres: Instant;
+  raison: string | null;
 }
 
 // ─── Contexte et résultats ───────────────────────────────────────────────────
@@ -469,6 +492,8 @@ export interface Moteur {
   expliquer(contexte: Contexte, appareil: string): ModeExplique[];
   sortie(contexte: Contexte, appareil: string): SortieMode;
   prixException(contexte: Contexte, demande: DemandeException, friction?: FrictionFournie): PrixException;
+  /** Couchers repoussés (exceptions `coucher` qui reculent le coucher) des nuits de `du` à `au` incluses (02/12). */
+  reportsDuCoucher(contexte: Contexte, du: DateLocale, au: DateLocale): ReportDuCoucher[];
   /** Engagements vérifiables prévus de `du` à `au` (dates incluses) et leur statut (§3.8). */
   verifierEngagements(contexte: Contexte, mesures: Mesure[], du: DateLocale, au: DateLocale): EngagementVerifie[];
   /** Levers prévus et mesurés des jours finissant à `jusqua`, et leur écart (§3.1). */

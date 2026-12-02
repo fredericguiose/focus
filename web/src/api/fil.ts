@@ -91,6 +91,7 @@ export interface StatutFil {
   sieste_tardive?: ReponseStatut['sieste_tardive'];
   phase?: Phase;
   actions?: ActionsStatut;
+  reports_coucher_semaine?: ReponseStatut['reports_coucher_semaine'];
   engagements_demain?: EngagementDemain[];
   aujourdhui?: string;
   engagements_verifies?: ReponseStatut['engagements_verifies'];
@@ -192,6 +193,7 @@ export function statutDepuisFil(s: StatutFil): ReponseStatut {
     ...(s.sieste_tardive !== undefined ? { sieste_tardive: s.sieste_tardive } : {}),
     ...(s.phase ? { phase: s.phase } : {}),
     ...(s.actions ? { actions: s.actions } : {}),
+    ...(s.reports_coucher_semaine ? { reports_coucher_semaine: s.reports_coucher_semaine } : {}),
     ...(s.engagements_demain ? { engagements_demain: s.engagements_demain } : {}),
     ...(s.aujourdhui ? { aujourdhui: s.aujourdhui } : {}),
     ...(s.engagements_verifies ? { engagements_verifies: s.engagements_verifies } : {}),

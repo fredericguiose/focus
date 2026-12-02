@@ -23,7 +23,7 @@ describe('GET /v1/aiguillage', () => {
     const pc = await creerJeton('appareil', 'pc_linux', 'pc_linux');
     const r = await appeler(pc);
     expect(r.statut).toBe(200);
-    expect(Object.keys(r.corps)).toEqual(expect.arrayContaining(['heure_serveur', 'journee', 'sessions', 'taches_bloquantes']));
+    expect(Object.keys(r.corps)).toEqual(expect.arrayContaining(['heure_serveur', 'journee', 'sessions', 'taches_bloquantes', 'reports_coucher_semaine']));
     expect(r.corps).not.toHaveProperty('nuits');
     expect(r.corps).not.toHaveProperty('appareils');
   });

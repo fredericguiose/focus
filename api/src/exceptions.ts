@@ -2,7 +2,6 @@
 // moteur ; seul l'enregistrement écrit. Aucune règle de friction n'est recodée ici.
 import type { Contexte, DemandeException, FrictionFournie, Moteur, PrixException } from '../../core/src/types';
 import { PREPARATION_MAX_MIN } from '../../core/src/exceptions';
-import { dateCourte } from '../../core/src/temps';
 import { instructionMarquerAgenda } from './agenda';
 import { instructionsInvalider } from './cache';
 import { chargerContexte, nouvelIdentifiant } from './contexte';
@@ -80,6 +79,7 @@ function vuePrix(p: PrixException) {
     dette_apres_min: p.detteApresMin,
     nuit_decision: p.nuitDecision ?? null,
     lever_plafonne: p.leverPlafonne ?? null,
+    coucher_fige: p.coucherFige ?? null,
   };
 }
 
@@ -87,8 +87,8 @@ async function calculer(deps: Dependances, db: D1Database, jeton: JetonAuthentif
   const { contexte, version } = await chargerContexte(db, jeton.utilisateur, deps.maintenant());
   const demande = lireDemande(corps, contexte, deps.moteur);
   const raison = texteFacultatif(corps, 'raison', 2000);
-  const phrase = texteFacultatif(corps, 'phrase', 200);
-  const friction: FrictionFournie = { ...(raison !== undefined ? { raison } : {}), ...(phrase !== undefined ? { phrase } : {}) };
+  // 02/12 : plus de phrase à recopier ; un ancien client qui l'envoie encore n'est pas refusé.
+  const friction: FrictionFournie = raison !== undefined ? { raison } : {};
   const prix = deps.moteur.prixException(contexte, demande, friction);
   return { contexte, version, demande, friction, prix };
 }
@@ -104,49 +104,44 @@ export async function enregistrerException(deps: Dependances, db: D1Database, je
     throw new ErreurApi(422, 'exception_refusee', prix.motifRefus ?? 'Exception refusée.', { prix: vuePrix(prix) });
   }
   // Garde-fou : le moteur vérifie le contenu de la friction ; on refuse au moins son absence.
-  if (prix.friction === 'raison_phrase' && (!friction.raison || !friction.phrase)) {
-    throw new ErreurApi(422, 'friction_manquante', 'Cette exception demande une raison et la phrase exacte.', { prix: vuePrix(prix) });
-  }
   if (prix.friction === 'raison' && !friction.raison) {
     throw new ErreurApi(422, 'friction_manquante', 'Cette exception demande une raison.', { prix: vuePrix(prix) });
   }
   const id = nouvelIdentifiant('e');
   const jour = demande.type === 'coucher' || demande.type === 'avancer_coucher' ? demande.nuit : demande.date;
   const appareil = typeof corps.appareil === 'string' && corps.appareil !== '' ? corps.appareil.slice(0, 100) : jeton.nom;
-  // La décision de nuit est exactement l'exception qui a exigé la friction de nuit ; elle consomme
-  // la nuit que le moteur désigne (l'index unique refuse une seconde décision pour cette nuit).
-  const decision = prix.friction === 'raison_phrase';
-  try {
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO exceptions (id, utilisateur, jour, type, raison, pendant_nuit, nuit_decision, appareil, details, version_config, cree_le)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          id,
-          jeton.utilisateur,
-          jour,
-          demande.type,
-          friction.raison ?? null,
-          decision ? 1 : 0,
-          decision ? (prix.nuitDecision ?? null) : null,
-          appareil,
-          JSON.stringify(demande),
-          version,
-          contexte.maintenant,
-        ),
-      ...instructionsInvalider(db, jeton.utilisateur),
-      // Coucher ou lever changé : bloc « Dormir » de Google Agenda à resynchroniser.
-      instructionMarquerAgenda(db, jeton.utilisateur, contexte.maintenant),
-    ]);
-  } catch (e) {
-    // Deux décisions de nuit simultanées : la seconde arrive ici, après la lecture des deux.
-    if (decision && String(e).includes('UNIQUE')) {
-      const motif = `décision de nuit déjà prise pour la nuit du ${dateCourte(prix.nuitDecision ?? jour)} (une seule par nuit)`;
-      throw new ErreurApi(422, 'exception_refusee', motif, { prix: { ...vuePrix(prix), admissible: false, motif_refus: motif } });
-    }
-    throw e;
-  }
+  // Décision de nuit (coucher repoussé après l'ouverture) : journalisée sur la nuit que le moteur
+  // désigne ; autant que voulu depuis le 02/12 (migration 0007 : plus d'index unique par nuit).
+  const decision = prix.nuitDecision !== undefined;
+  const inserer = (ident: string, d: DemandeException, raisonLigne: string | null, pendantNuit: boolean) =>
+    db
+      .prepare(
+        `INSERT INTO exceptions (id, utilisateur, jour, type, raison, pendant_nuit, nuit_decision, appareil, details, version_config, cree_le)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        ident,
+        jeton.utilisateur,
+        d.type === 'coucher' || d.type === 'avancer_coucher' ? d.nuit : d.date,
+        d.type,
+        raisonLigne,
+        pendantNuit ? 1 : 0,
+        pendantNuit ? (prix.nuitDecision ?? null) : null,
+        appareil,
+        JSON.stringify(d),
+        version,
+        contexte.maintenant,
+      );
+  // Nuit commencée : l'engagement change, le verrou reste (coucher figé, 02/12).
+  const fige = prix.coucherFige;
+  await db.batch([
+    inserer(id, demande, friction.raison ?? null, decision),
+    ...(fige
+      ? [inserer(nouvelIdentifiant('e'), { type: 'avancer_coucher', nuit: fige.nuit, a: fige.a }, `verrou gardé : ${demande.type} ${jour}`, false)]
+      : []),
+    ...instructionsInvalider(db, jeton.utilisateur),
+    // Coucher ou lever changé : bloc « Dormir » de Google Agenda à resynchroniser.
+    instructionMarquerAgenda(db, jeton.utilisateur, contexte.maintenant),
+  ]);
   return { id, demande: vueDemande(demande), prix: vuePrix(prix) };
 }

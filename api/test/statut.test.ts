@@ -12,7 +12,6 @@ function moteurValider(yaml: string): Config {
 }
 
 const RAISON = 'Une raison suffisamment longue pour dépasser les cinquante caractères.';
-const PHRASE = 'JE NE PEUX PAS DECALER';
 
 // Mardi 03/11 (Europe/Paris, UTC+1) : ouverture 19:30 (18:30Z), coucher 21:30 (20:30Z).
 // Mercredi 04/11 : sport 06:00 (réveil 05:30), travail réveil 06:30.
@@ -44,7 +43,7 @@ describe('GET /v1/statut : phase, actions, engagements de demain, nuits', () => 
     });
   });
 
-  it('soirée : décision de nuit, puis indisponible une fois prise', async () => {
+  it('soirée : décision de nuit, toujours disponible après un premier report (02/12)', async () => {
     horloge.regler('2026-11-03T19:00:00Z');
     const r = await api.get('/v1/statut', web);
     expect(r.corps.phase).toBe('soiree');
@@ -53,13 +52,11 @@ describe('GET /v1/statut : phase, actions, engagements de demain, nuits', () => 
       mode: 'decision_de_nuit',
       motif: 'soirée ouverte depuis 19:30',
     });
-    const decision = await api.post('/v1/exceptions', web, { type: 'coucher', nuit: '2026-11-03', heure: '22:00', raison: RAISON, phrase: PHRASE });
+    const decision = await api.post('/v1/exceptions', web, { type: 'coucher', nuit: '2026-11-03', heure: '22:00', raison: RAISON });
     expect(decision.statut).toBe(201);
     const apres = await api.get('/v1/statut', web);
-    expect(apres.corps.actions.decaler_coucher).toEqual({
-      mode: 'indisponible',
-      motif: 'décision de nuit déjà prise pour la nuit du 3 nov. (une seule par nuit)',
-    });
+    expect(apres.corps.journee.decision_de_nuit_prise).toBe(true);
+    expect(apres.corps.actions.decaler_coucher.mode).toBe('decision_de_nuit');
   });
 
   it('nuit : je_vais_dormir indisponible, et la demande est refusée sans exiger de décision de nuit', async () => {
@@ -67,7 +64,10 @@ describe('GET /v1/statut : phase, actions, engagements de demain, nuits', () => 
     const r = await api.get('/v1/statut', web);
     expect(r.corps.phase).toBe('nuit');
     expect(r.corps.actions.je_vais_dormir).toEqual({ disponible: false, motif: 'la nuit a déjà commencé à 21:30' });
-    expect(r.corps.actions.decaler_coucher.mode).toBe('decision_de_nuit');
+    expect(r.corps.actions.decaler_coucher).toEqual({
+      mode: 'indisponible',
+      motif: 'la nuit a commencé à 21:30 : le verrou est posé, le coucher ne recule plus',
+    });
     const dormir = await api.post('/v1/exceptions', web, { type: 'avancer_coucher' });
     expect(dormir.statut).toBe(422);
     expect(dormir.corps).toMatchObject({

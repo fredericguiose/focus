@@ -11,6 +11,7 @@ const CHAMPS = [
   'sessions_du_jour',
   'taches_bloquantes',
   'dette_semaine',
+  'reports_coucher_semaine',
 ] as const;
 
 export function aiguillage(statut: Record<string, unknown>): Record<string, unknown> {

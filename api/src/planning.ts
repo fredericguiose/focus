@@ -3,7 +3,7 @@ import type { ActionsIphone, ActionsPc, Config, Contexte, DateLocale, FaitsTodoi
 import { tachesQuiRetiennent } from '../../core/src/conditions';
 import { dettesHebdomadaires, lundiDe, nuitsDeLaSemaine, SEMAINES_DE_BILAN, semaineAffichee } from '../../core/src/dette';
 import { JOURS_DU_JOURNAL_DES_LEVERS } from '../../core/src/levers';
-import { dateCourte, JOURS_SEMAINE, jourSemaine } from '../../core/src/temps';
+import { JOURS_SEMAINE, jourSemaine } from '../../core/src/temps';
 import { etatSynchroAgenda } from './agenda';
 import { etatSynchroHevy, lireSeances } from './hevy';
 import { usagesDesEtiquettes } from './planifie';
@@ -224,11 +224,12 @@ export function actionsPossibles(j: Journee, phase: Phase) {
       phase === 'nuit'
         ? { disponible: false, motif: `la nuit a déjà commencé à ${coucher}` }
         : { disponible: true, motif: null },
+    // 02/12 : autant de reports que voulu jusqu'au verrou, une raison à chaque fois ; nuit commencée = plus de réouverture.
     decaler_coucher:
       phase === 'journee'
         ? { mode: 'raison' as const, motif: null }
-        : j.decisionDeNuitPrise
-          ? { mode: 'indisponible' as const, motif: `décision de nuit déjà prise pour la nuit du ${dateCourte(j.date)} (une seule par nuit)` }
+        : phase === 'nuit'
+          ? { mode: 'indisponible' as const, motif: `la nuit a commencé à ${coucher} : le verrou est posé, le coucher ne recule plus` }
           : { mode: 'decision_de_nuit' as const, motif: `soirée ouverte depuis ${ouverture}` },
   };
 }
@@ -367,6 +368,25 @@ export function engagementsVerifies(moteur: Moteur, contexte: Contexte, mesures:
   };
 }
 
+/** CDC §17 (02/12) : au-delà de 2 reports du coucher dans la semaine, alerte au bilan. */
+export const REPORTS_COUCHER_ALERTE = 2;
+
+/**
+ * Couchers repoussés de la semaine en cours (02/12). Même découpage que la dette : la nuit D
+ * compte pour la semaine du matin D + 1 (du dimanche soir au samedi soir).
+ */
+export function reportsCoucherSemaine(moteur: Moteur, contexte: Contexte, jour: DateLocale) {
+  const lundi = lundiDe(ajouterJours(jour, 1));
+  const reports = moteur.reportsDuCoucher(contexte, ajouterJours(lundi, -1), ajouterJours(lundi, 5));
+  return {
+    debut: ajouterJours(lundi, -1),
+    fin: ajouterJours(lundi, 5),
+    nombre: reports.length,
+    alerte: reports.length > REPORTS_COUCHER_ALERTE,
+    reports: reports.map((r) => ({ nuit: r.nuit, le: r.le, avant: r.avant, apres: r.apres, raison: r.raison })),
+  };
+}
+
 export function statut(deps: Dependances, db: D1Database, jeton: JetonAuthentifie) {
   return garde(deps, db, jeton.utilisateur, CLES_CALCUL.statut, async (maintenant) => {
     const valeur = await calculerStatut(deps, db, jeton, maintenant);
@@ -418,6 +438,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     journee: vueJournee(journee),
     phase,
     actions: actionsPossibles(journee, phase),
+    reports_coucher_semaine: reportsCoucherSemaine(deps.moteur, contexte, journee.date),
     engagements_demain: deps.moteur.engagementsPrevus(contexte, ajouterJours(journee.date, 1)).map(vueEngagement),
     nuits,
     dette_cumulee_min: nuits.reduce((total, n) => total + n.dette_min, 0),

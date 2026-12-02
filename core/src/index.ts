@@ -4,7 +4,7 @@ import type { Config, Moteur } from './types';
 import { validerConfig } from './config';
 import { etat } from './etat';
 import { expliquer, sortie } from './explication';
-import { prixException } from './exceptions';
+import { prixException, reportsDuCoucher } from './exceptions';
 import { engagementsPrevus, journee, journeeCourante } from './journee';
 import { journalDesCouchers, journalDesLevers } from './levers';
 import { planifier } from './planning';
@@ -27,6 +27,7 @@ export const moteur: Moteur = {
   expliquer,
   sortie,
   prixException,
+  reportsDuCoucher,
   verifierEngagements,
   journalDesLevers,
   journalDesCouchers,
@@ -40,7 +41,7 @@ export { journalDesCouchers, journalDesLevers, JOURS_DU_JOURNAL_DES_LEVERS } fro
 export { etat, actionsDuMode } from './etat';
 export { planifier } from './planning';
 export { expliquer, sortie, NOMS_DES_MODES } from './explication';
-export { prixException, PHRASE_DECISION_DE_NUIT, RAISON_MIN_CARACTERES } from './exceptions';
+export { prixException, RAISON_MIN_CARACTERES, reportsDuCoucher } from './exceptions';
 export { prixDuReport } from './report';
 export {
   planningRestant,

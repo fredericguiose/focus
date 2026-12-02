@@ -9,6 +9,7 @@ export const CLES_STATUT = [
   'journee',
   'phase',
   'actions',
+  'reports_coucher_semaine',
   'engagements_demain',
   'nuits',
   'nuits_semaine',

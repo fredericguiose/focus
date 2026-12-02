@@ -39,7 +39,7 @@ Todoist ◀──── tâche planifiée chaque minute (faits mis en cache) ─
 sommeil:
   cible: "8h"            # coucher prévu = lever du lendemain − cible − endormissement
   minimum: "7h"          # plafond de l'exception « décaler le coucher » avant l'ouverture
-  plancher_nuit: "6h"    # plafond de la décision de nuit (après l'ouverture)
+  plancher_nuit: "6h"    # plancher absolu de la décision de nuit (après l'ouverture)
   lever_plancher: "04:30" # sans engagement à heure, jamais de lever avant cette heure
   endormissement: "30min" # facultatif, défaut 0 : délai entre le coucher et l'endormissement
   ecart_lever_max: "2h"  # facultatif, défaut 2h : écart maximal entre deux levers d'une même semaine
@@ -311,16 +311,25 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   desserrée :
   | Moment de la demande | Friction | Plafond de sommeil | Limite |
   |---|---|---|---|
-  | avant ouverture(D) | `raison` ≥ 50 caractères (sans phrase) | sommeil prévu ≥ `minimum` | aucune |
-  | après ouverture(D), avant lever(D+1) | `raison` ≥ 50 caractères + `phrase` exacte `JE NE PEUX PAS DECALER` | sommeil ≥ `plancher_nuit` | **1 fois** par nuit |
+  | avant ouverture(D) | `raison` ≥ 50 caractères | sommeil prévu ≥ `minimum` | aucune |
+  | après ouverture(D), avant coucher(D) | `raison` ≥ 50 caractères | sommeil ≥ `plancher_nuit` | aucune (02/12) |
+  | après coucher(D) (verrou posé) | — | — | **refus** pour `coucher` : « la nuit a commencé à HH:MM : le verrou est posé, le coucher ne recule plus » |
 
-  La décision de nuit est comptée pour la nuit D qu'elle desserre (`nuitDecision` du prix,
-  colonne `exceptions.nuit_decision`), pas forcément celle de l'exception. Une seule par nuit,
-  garantie aussi par la base (§4.2).
+  02/12 (CDC §17) : plus de phrase, plus de « une fois par nuit ». Le coucher se repousse autant
+  de fois que voulu jusqu'au verrou, une raison à chaque fois ; `plancher_nuit` reste absolu.
+  Après l'ouverture, un coucher repoussé (ou une nuit en cours raccourcie par un engagement
+  ajouté) est une **décision de nuit** journalisée sur la nuit D qu'elle desserre (`nuitDecision`
+  du prix, `exceptions.pendant_nuit = 1`, `nuit_decision`), sans limite (migration 0007 : l'index
+  unique de 0003 tombe). Chaque report compte en dette (la dette prévue suit le coucher appliqué).
+  `reportsDuCoucher(contexte, du, au)` liste les exceptions `coucher` qui ont reculé le coucher
+  appliqué par rapport aux exceptions créées avant elles ; l'API en tire le compteur de la
+  semaine (`reports_coucher_semaine`, alerte au-delà de 2).
+  Engagement ajouté, retiré ou décalé **pendant une nuit commencée** qui reculerait son coucher :
+  admis (mêmes règles), mais la nuit garde son coucher (`coucherFige` du prix : l'API enregistre
+  aussi un `avancer_coucher` à l'heure du coucher appliqué) ; seul le lever peut changer.
   Pas de desserrage sans raison (décision du 01/11, remplace « sans friction avant
   l'ouverture » du 24/10). La raison est enregistrée avec l'exception. Raison trop courte :
-  refus « raison d'au moins 50 caractères exigée (N fournis) » (préfixé « décision de nuit : »
-  après l'ouverture).
+  refus « raison d'au moins 50 caractères exigée (N fournis) ».
 - **« Je vais dormir »** (`avancer_coucher`, `a` = maintenant) n'est admissible que si
   `a` < coucher appliqué de la nuit ; sinon refus « la nuit a déjà commencé à HH:MM » (heure
   locale du coucher appliqué), sans friction demandée. Elle ne peut jamais repousser le coucher :
@@ -330,7 +339,7 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   si l'heure choisie est maintenant (ou dans moins de 2 min), sinon une exception `coucher` plus
   tôt (resserrement, sans friction), car `avancer_coucher` prend toujours l'heure du serveur.
 - `prixException(contexte, demande, friction?)` renvoie : admissible ou non (et pourquoi),
-  friction exigée (`aucune` | `raison` | `raison_phrase`), `frictionManquante` si seule la
+  friction exigée (`aucune` | `raison` ; `raison_phrase` n'est plus produite depuis le 02/12), `frictionManquante` si seule la
   friction manque (tout le reste est admissible), coucher avant/après, lever avant/après, dette
   de la nuit avant/après (nuit de l'exception), `nuitDecision` (décision de nuit acceptée : la
   nuit consommée ; API : `nuit_decision`). L'API l'expose en `friction_manquante` : l'interface demande l'aperçu
@@ -467,11 +476,10 @@ désactivé. En local, un seul hôte sert tout. Détails, routes par hôte et mi
 
 Erreurs : `{ erreur: code, message }` en français, codes HTTP usuels.
 
-Décision de nuit (revue du 01/11) : une seule par nuit, garantie par la base — index unique
-partiel `exceptions (utilisateur, nuit_decision) WHERE pendant_nuit = 1 AND annulee_le IS NULL`
-(migration 0003). `jour` ne convenait pas : c'est la date de l'engagement pour
-`ajoute`/`retire`/`decale`, et la nuit consommée peut être celle de ce soir. Deux décisions
-simultanées : la seconde reçoit 422 `exception_refusee` (« décision de nuit déjà prise… »).
+Décision de nuit : journalisée sur la nuit qu'elle desserre (`nuit_decision`, `pendant_nuit = 1`).
+`jour` ne convenait pas : c'est la date de l'engagement pour `ajoute`/`retire`/`decale`, et la
+nuit desserrée peut être celle de ce soir. ~~Une seule par nuit (index unique, migration 0003)~~ :
+depuis le 02/12, autant que voulu (migration 0007 remplace l'index unique par un index simple).
 
 ### 4.3 Format du planning (PC)
 ```json
@@ -775,10 +783,13 @@ Champs calculés à partir de la journée courante J (contrat partagé avec la w
 - `je_vais_dormir` : disponible si maintenant < coucher appliqué(J) ; sinon motif « la nuit a
   déjà commencé à HH:MM » (même règle que le moteur, §3.4).
 - `decaler_coucher` : `raison` avant l'ouverture (desserrer demande une raison, resserrer reste
-  libre) ; `decision_de_nuit` après, si elle n'a pas été
-  prise pour la nuit J (motif « soirée ouverte depuis HH:MM ») ; `indisponible` sinon (motif
-  « décision de nuit déjà prise pour la nuit du 3 nov. (une seule par nuit) »). Indicatif : le prix exact passe par
+  libre) ; `decision_de_nuit` après l'ouverture (motif « soirée ouverte depuis HH:MM », raison
+  seule, autant de fois que voulu, 02/12) ; `indisponible` la nuit (motif « la nuit a commencé à
+  HH:MM : le verrou est posé, le coucher ne recule plus »). Indicatif : le prix exact passe par
   `/v1/exceptions/prix`.
+- `reports_coucher_semaine` (02/12) : `{ debut, fin, nombre, alerte, reports: [{ nuit, le, avant,
+  apres, raison }] }`, couchers repoussés des nuits de la semaine (découpage de la dette : du
+  dimanche soir au samedi soir) ; `alerte` au-delà de 2, pour le bilan.
 - `engagements_demain` : `engagementsPrevus(contexte, J + 1)` du moteur, exceptions appliquées
   (un engagement décalé garde l'origine `routine`). `nom` : libellé pour une exception `ajoute`,
   sinon l'identifiant avec une majuscule. `obligatoire` : retirer ou repousser demande une raison ;

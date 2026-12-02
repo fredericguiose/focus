@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Horloge, MARDI, client, creerJeton, installerConfig } from './aides';
 
 const RAISON = 'Une raison suffisamment longue pour dépasser les cinquante caractères.';
-const PHRASE = 'JE NE PEUX PAS DECALER';
 const nombre = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM exceptions').first<{ n: number }>())!.n;
 
 describe('exceptions (§3.4)', () => {
@@ -67,18 +66,32 @@ describe('exceptions (§3.4)', () => {
     expect(await nombre()).toBe(0);
   });
 
-  it("après l'ouverture : friction exigée, décision de nuit enregistrée une fois", async () => {
+  it("après l'ouverture : raison exigée (plus de phrase), chaque report journalisé en décision de nuit (02/12)", async () => {
     horloge.regler('2026-11-03T19:00:00Z');
     const demande = { type: 'coucher', nuit: '2026-11-03', heure: '22:00' };
     const sans = await api.post('/v1/exceptions', web, demande);
     expect(sans.statut).toBe(422);
-    expect(sans.corps.prix.friction).toBe('raison_phrase');
-    const avec = await api.post('/v1/exceptions', web, { ...demande, raison: RAISON, phrase: PHRASE });
+    expect(sans.corps).toMatchObject({ erreur: 'exception_refusee', prix: { friction: 'raison', friction_manquante: true } });
+    // Un ancien client qui envoie encore la phrase n'est pas refusé.
+    const avec = await api.post('/v1/exceptions', web, { ...demande, raison: RAISON, phrase: 'JE NE PEUX PAS DECALER' });
     expect(avec.statut).toBe(201);
-    const ligne = await env.DB.prepare('SELECT pendant_nuit, raison, jour FROM exceptions').first();
-    expect(ligne).toEqual({ pendant_nuit: 1, raison: RAISON, jour: '2026-11-03' });
-    const encore = await api.post('/v1/exceptions', web, { ...demande, heure: '22:15', raison: RAISON, phrase: PHRASE });
-    expect(encore.statut).toBe(422);
+    expect(avec.corps.prix).toMatchObject({ friction: 'raison', nuit_decision: '2026-11-03' });
+    horloge.regler('2026-11-03T19:30:00Z');
+    const encore = await api.post('/v1/exceptions', web, { ...demande, heure: '22:15', raison: RAISON });
+    expect(encore.statut).toBe(201);
+    const lignes = await env.DB.prepare('SELECT pendant_nuit, nuit_decision, raison, jour FROM exceptions ORDER BY cree_le').all();
+    expect(lignes.results).toEqual([
+      { pendant_nuit: 1, nuit_decision: '2026-11-03', raison: RAISON, jour: '2026-11-03' },
+      { pendant_nuit: 1, nuit_decision: '2026-11-03', raison: RAISON, jour: '2026-11-03' },
+    ]);
+    const statut = await api.get('/v1/statut', web);
+    expect(statut.corps.journee.coucher_applique).toBe('2026-11-03T21:15:00Z');
+    expect(statut.corps.reports_coucher_semaine).toMatchObject({ debut: '2026-11-01', fin: '2026-11-07', nombre: 2, alerte: false });
+    // Verrou posé (22:15) : plus de réouverture.
+    horloge.regler('2026-11-03T21:20:00Z');
+    const tard = await api.post('/v1/exceptions', web, { ...demande, heure: '23:00', raison: RAISON });
+    expect(tard.statut).toBe(422);
+    expect(tard.corps.message).toBe('la nuit a commencé à 22:15 : le verrou est posé, le coucher ne recule plus');
   });
 
   it('resserrer est toujours permis, même la nuit ; « je vais dormir » prend l’heure du serveur', async () => {
@@ -142,26 +155,42 @@ describe('exceptions — revue du 01/11', () => {
     expect(p.corps.segments[0]).toMatchObject({ mode: 'NIGHT_LOCK', fin: '2026-11-03T05:30:00Z' });
   });
 
-  it('deux décisions de nuit simultanées : une seule passe (index unique), l\'autre reçoit 422', async () => {
+  it('deux reports simultanés : tous deux journalisés, plus d\'index unique (migration 0007)', async () => {
     horloge.regler('2026-11-02T20:00:00Z');
-    const c = { raison: RAISON, phrase: PHRASE };
     const rs = await Promise.all([
-      api.post('/v1/exceptions', web, { type: 'coucher', nuit: '2026-11-02', heure: '23:15', ...c }),
-      api.post('/v1/exceptions', web, { type: 'coucher', nuit: '2026-11-02', heure: '22:45', ...c }),
+      api.post('/v1/exceptions', web, { type: 'coucher', nuit: '2026-11-02', heure: '23:15', raison: RAISON }),
+      api.post('/v1/exceptions', web, { type: 'coucher', nuit: '2026-11-02', heure: '22:45', raison: RAISON }),
     ]);
-    expect(rs.map((r) => r.statut).sort()).toEqual([201, 422]);
-    const refusee = rs.find((r) => r.statut === 422)!;
-    expect(refusee.corps).toMatchObject({ erreur: 'exception_refusee' });
-    expect(refusee.corps.message).toMatch(/décision de nuit déjà prise pour la nuit du/);
+    expect(rs.map((r) => r.statut)).toEqual([201, 201]);
     const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM exceptions WHERE pendant_nuit = 1').first<{ n: number }>();
-    expect(n!.n).toBe(1);
-    // La base refuse aussi une seconde décision écrite directement pour la même nuit.
-    const inserer = (id: string) =>
-      env.DB.prepare(
-        `INSERT INTO exceptions (id, utilisateur, jour, type, pendant_nuit, nuit_decision, details, version_config, cree_le)
-         VALUES (?, 'alice', '2026-11-04', 'retire', 1, '2026-11-02', '{}', 'c0ffee1', '2026-11-02T20:01:00Z')`,
-      ).bind(id).run();
-    await expect(inserer('e_direct')).rejects.toThrow(/UNIQUE/);
+    expect(n!.n).toBe(2);
+  });
+
+  it('au-delà de 2 reports dans la semaine : alerte pour le bilan', async () => {
+    horloge.regler('2026-11-03T10:00:00Z');
+    for (const heure of ['21:45', '22:00', '22:15']) {
+      expect((await api.post('/v1/exceptions', web, { type: 'coucher', nuit: '2026-11-03', heure, raison: RAISON })).statut).toBe(201);
+    }
+    // Avancer le coucher n'est pas un report.
+    expect((await api.post('/v1/exceptions', web, { type: 'coucher', nuit: '2026-11-03', heure: '21:30' })).statut).toBe(201);
+    const s = (await api.get('/v1/statut', web)).corps.reports_coucher_semaine;
+    expect(s).toMatchObject({ nombre: 3, alerte: true });
+    expect(s.reports[0]).toEqual({ nuit: '2026-11-03', le: '2026-11-03T10:00:00Z', avant: MARDI.coucher, apres: '2026-11-03T20:45:00Z', raison: RAISON });
+  });
+
+  it('engagement retiré pendant la nuit : admis, le verrou reste (coucher figé, 02/12)', async () => {
+    horloge.regler('2026-11-02T22:00:00Z'); // lundi 23:00 Paris, nuit commencée à 22:30
+    const r = await api.post('/v1/exceptions', web, { type: 'retire', date: '2026-11-03', engagement: 'travail', raison: RAISON });
+    expect(r.statut).toBe(201);
+    expect(r.corps.prix).toMatchObject({ coucher_fige: { nuit: '2026-11-02', a: '2026-11-02T21:30:00Z' }, coucher_apres: '2026-11-02T21:30:00Z' });
+    const lignes = await env.DB.prepare('SELECT type, jour FROM exceptions ORDER BY rowid').all();
+    expect(lignes.results).toEqual([
+      { type: 'retire', jour: '2026-11-03' },
+      { type: 'avancer_coucher', jour: '2026-11-02' },
+    ]);
+    const statut = await api.get('/v1/statut', web);
+    expect(statut.corps.phase).toBe('nuit');
+    expect(statut.corps.journee.coucher_applique).toBe('2026-11-02T21:30:00Z');
   });
 
   it('retirer un engagement la nuit ne consomme pas la décision de nuit (04/11)', async () => {

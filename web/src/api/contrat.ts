@@ -322,6 +322,14 @@ export interface ListeTachesBloquantes {
 export type TachesBloquantes = Partial<Record<'prioritaires' | 'retard', ListeTachesBloquantes>>;
 
 /** GET /v1/statut */
+export interface ReportsCoucherSemaine {
+  debut: DateLocale;
+  fin: DateLocale;
+  nombre: number;
+  alerte: boolean;
+  reports: { nuit: DateLocale; le: Instant; avant: Instant; apres: Instant; raison: string | null }[];
+}
+
 export interface ReponseStatut {
   heure_serveur: Instant;
   config_version: string | null;
@@ -368,6 +376,8 @@ export interface ReponseStatut {
   /** Absents d'une API plus ancienne : l'interface n'invente alors rien (actions désactivées). */
   phase?: Phase;
   actions?: ActionsStatut;
+  /** Couchers repoussés de la semaine (02/12) ; `alerte` au-delà de 2, pour le bilan. */
+  reports_coucher_semaine?: ReportsCoucherSemaine;
   engagements_demain?: EngagementDemain[];
   /** Date civile du jour (fuseau de la journée). */
   aujourdhui?: DateLocale;

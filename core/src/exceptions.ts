@@ -1,13 +1,14 @@
 // Prix d'une exception (docs/conception.md §3.4). Resserrer est toujours permis ; desserrer
-// exige une raison, et coûte plus cher une fois la soirée ouverte. Resserrer ou desserrer se
-// juge sur l'EFFET : chaque nuit touchée (de la nuit courante à la nuit de l'exception, plus la
-// fenêtre de régularité) est comparée avant / après.
+// exige une raison, et le plafond de sommeil descend au plancher de nuit une fois la soirée
+// ouverte. Resserrer ou desserrer se juge sur l'EFFET : chaque nuit touchée (de la nuit courante
+// à la nuit de l'exception, plus la fenêtre de régularité) est comparée avant / après.
+// 02/12 : le coucher se repousse autant de fois que voulu, raison à chaque fois, jusqu'au verrou ;
+// une nuit commencée ne se rouvre plus.
 
-import type { Contexte, DateLocale, DemandeException, Exception, FrictionFournie, Journee, PrixException } from './types';
-import { engagementsDuJour, journee, journeeCourante, nuitDe, reveilLibre, routineDuJour } from './journee';
+import type { Contexte, DateLocale, DemandeException, Exception, FrictionFournie, Journee, PrixException, ReportDuCoucher } from './types';
+import { coucherApplique, engagementsDuJour, exceptionsTriees, journee, journeeCourante, nuitDe, reveilLibre, routineDuJour } from './journee';
 import { ajouterJours, dateCourte, ecartJours, ecrireInstant, estDate, estHeure, instantLocal, lireInstant, local, minutesDe } from './temps';
 
-export const PHRASE_DECISION_DE_NUIT = 'JE NE PEUX PAS DECALER';
 export const RAISON_MIN_CARACTERES = 50;
 /** Préparation maximale d'un engagement ajouté ou décalé (4 h). */
 export const PREPARATION_MAX_MIN = 240;
@@ -157,15 +158,6 @@ function raisonManquante(friction: FrictionFournie | undefined): string | undefi
   return `raison d'au moins ${RAISON_MIN_CARACTERES} caractères exigée (${raison.length} fournis)`;
 }
 
-function frictionManquante(friction: FrictionFournie | undefined): string | undefined {
-  const raison = raisonManquante(friction);
-  if (raison) return `décision de nuit : ${raison}`;
-  if (friction?.phrase !== PHRASE_DECISION_DE_NUIT) {
-    return `décision de nuit : recopier exactement la phrase « ${PHRASE_DECISION_DE_NUIT} »`;
-  }
-  return undefined;
-}
-
 /**
  * Lever visé par un engagement décalé ou retiré, sans les plafonds (04/11) : le plus tôt des
  * réveils du jour après l'exception, à défaut le reveil_libre. Rogné si le lever obtenu est plus
@@ -184,10 +176,25 @@ function leverPlafonne(ctxApres: Contexte, d: DemandeException, leverApres: numb
 }
 
 /**
+ * 02/12 : la nuit en cours a commencé (verrou posé) et un engagement ajouté, retiré ou décalé
+ * reculerait son coucher : elle garde son coucher (le verrou ne se rouvre pas), seul le lever
+ * peut changer. Renvoie la nuit et l'instant à figer, ou undefined.
+ */
+function coucherAFiger(contexte: Contexte, ctxApres: Contexte, d: DemandeException): { nuit: DateLocale; a: string } | undefined {
+  if (d.type !== 'ajoute' && d.type !== 'retire' && d.type !== 'decale') return undefined;
+  const courante = journeeCourante(contexte);
+  const coucher = lireInstant(courante.coucherApplique);
+  if (lireInstant(contexte.maintenant) < coucher || coucherApplique(ctxApres, courante.date) <= coucher) return undefined;
+  return { nuit: courante.date, a: courante.coucherApplique };
+}
+
+/**
  * Les contrôles sont ordonnés : si le motif de refus porte sur la friction, tout le reste est
- * admissible. Avant l'ouverture, desserrer exige une raison (friction 'raison'). Une décision
- * de nuit acceptée (friction 'raison_phrase') doit être enregistrée avec `pendantNuit: true` et
- * `nuitDecision` (la nuit qu'elle desserre, pas toujours celle de l'exception), et elle seule.
+ * admissible. Desserrer exige une raison (friction 'raison'), avant comme après l'ouverture ;
+ * après, le plafond de sommeil descend au plancher de nuit. Un coucher repoussé après l'ouverture
+ * est une décision de nuit : à enregistrer avec `pendantNuit: true` et `nuitDecision` (la nuit
+ * qu'il desserre), sans limite de nombre (02/12). Une nuit commencée ne se repousse plus ; un
+ * engagement changé pendant la nuit garde son coucher (`coucherFige`, à enregistrer aussi).
  * Lève une erreur si la demande n'a pas de nuit.
  */
 export function prixException(contexte: Contexte, demande: DemandeException, friction?: FrictionFournie): PrixException {
@@ -197,11 +204,16 @@ export function prixException(contexte: Contexte, demande: DemandeException, fri
   const nuit = nuitDe(demande);
   const avant = journee(contexte, nuit);
   const simulee: Exception = { id: '(aperçu)', demande, creeeLe: contexte.maintenant, pendantNuit: false };
-  const ctxApres: Contexte = { ...contexte, exceptions: [...contexte.exceptions, simulee] };
+  let ctxApres: Contexte = { ...contexte, exceptions: [...contexte.exceptions, simulee] };
   const invalide = motifInvalide(contexte, demande) ?? nuitCommencee(demande, avant) ?? reveilSousLePlancher(contexte, demande, ctxApres);
+  const passee = t >= lireInstant(avant.leverSuivant);
+  const fige = invalide || passee ? undefined : coucherAFiger(contexte, ctxApres, demande);
+  if (fige) {
+    const verrou: Exception = { id: '(verrou)', demande: { type: 'avancer_coucher', nuit: fige.nuit, a: fige.a }, creeeLe: contexte.maintenant, pendantNuit: false };
+    ctxApres = { ...ctxApres, exceptions: [...ctxApres.exceptions, verrou] };
+  }
   const apres = invalide ? avant : journee(ctxApres, nuit);
 
-  const passee = t >= lireInstant(avant.leverSuivant);
   const comparaison: { nuits: NuitComparee[]; leverPasse?: string } = invalide || passee ? { nuits: [] } : comparerLesNuits(contexte, ctxApres, nuitsTouchees(journeeCourante(contexte).date, nuit));
   const desserrees = comparaison.nuits.filter((n) => n.desserree);
   const parNature = !invalide && desserreParNature(contexte, demande);
@@ -223,6 +235,7 @@ export function prixException(contexte: Contexte, demande: DemandeException, fri
     admissible: true,
     friction: f,
     ...(nuitDecision !== undefined ? { nuitDecision } : {}),
+    ...(fige ? { coucherFige: fige } : {}),
     ...bilan,
   });
   const refuse = (motif: string, f: PrixException['friction'] = 'aucune', manquante = false): PrixException => ({
@@ -243,44 +256,52 @@ export function prixException(contexte: Contexte, demande: DemandeException, fri
   const ouverte = (n: NuitComparee) => t >= lireInstant(n.avant.ouverture);
   // Sommeil prévu, compté depuis l'endormissement (coucher + délai d'endormissement).
   const sommeilDe = (n: NuitComparee) => sommeil.cibleMin - n.apres.detteNuitMin;
-  const sousLePlafond = (f: PrixException['friction'], facultatif: boolean): PrixException | undefined => {
+  const sousLePlafond = (facultatif: boolean): PrixException | undefined => {
     for (const n of ciblees) {
       const [plafond, nom] = ouverte(n) ? [sommeil.plancherNuitMin, 'le plancher de nuit'] : [sommeil.minimumMin, 'le minimum'];
       const prevu = sommeilDe(n);
       if (prevu < plafond) {
         const quelle = n.nuit === nuit ? '' : ` la nuit du ${dateCourte(n.nuit)}`;
-        return refuse(`sommeil prévu${quelle} ${duree(prevu)}, sous ${nom} de ${duree(plafond)}`, facultatif ? 'aucune' : f);
+        return refuse(`sommeil prévu${quelle} ${duree(prevu)}, sous ${nom} de ${duree(plafond)}`, facultatif ? 'aucune' : 'raison');
       }
     }
     return undefined;
   };
 
-  if (facultatif(contexte, demande)) return sousLePlafond('aucune', true) ?? accepte('aucune');
+  if (facultatif(contexte, demande)) return sousLePlafond(true) ?? accepte('aucune');
 
   // La nuit la plus chère : la première desserrée (les suivantes ouvrent plus tard).
   const premiere = ciblees[0]!;
-  if (!ouverte(premiere)) {
-    const refus = sousLePlafond('raison', false);
-    if (refus) return refus;
-    const manque = raisonManquante(friction);
-    return manque ? refuse(manque, 'raison', true) : accepte('raison');
+  // 02/12 : verrou posé = plus de réouverture. Le coucher d'une nuit commencée ne recule plus.
+  if (demande.type === 'coucher' && t >= lireInstant(premiere.avant.coucherApplique)) {
+    const heure = local(lireInstant(premiere.avant.coucherApplique), premiere.avant.fuseau).heure;
+    return refuse(`la nuit a commencé à ${heure} : le verrou est posé, le coucher ne recule plus`);
   }
-
-  // 04/11 : décaler ou retirer un engagement (corriger l'heure d'un cours, par exemple) ne coûte
-  // jamais la décision de nuit : une raison suffit. Le lever reste borné par reveil_libre et la
-  // régularité. Avant, le décalage du cours à 9h45 du 03/11 au soir l'avait consommée en silence.
-  if (demande.type === 'decale' || demande.type === 'retire') {
-    const refusR = sousLePlafond('raison', false);
-    if (refusR) return refusR;
-    const manque = raisonManquante(friction);
-    return manque ? refuse(manque, 'raison', true) : accepte('raison');
-  }
-
-  if (premiere.avant.decisionDeNuitPrise) {
-    return refuse(`décision de nuit déjà prise pour la nuit du ${dateCourte(premiere.nuit)} (une seule par nuit)`, 'raison_phrase');
-  }
-  const refus = sousLePlafond('raison_phrase', false);
+  const refus = sousLePlafond(false);
   if (refus) return refus;
-  const manque = frictionManquante(friction);
-  return manque ? refuse(manque, 'raison_phrase', true) : accepte('raison_phrase', premiere.nuit);
+  const manque = raisonManquante(friction);
+  if (manque) return refuse(manque, 'raison', true);
+  // Après l'ouverture, repousser le coucher (ou raccourcir la nuit en cours) est une décision de
+  // nuit, journalisée, sans limite de nombre (02/12). Décaler ou retirer un engagement n'en est
+  // jamais une (04/11 : une raison suffit).
+  const decision = ouverte(premiere) && demande.type !== 'decale' && demande.type !== 'retire';
+  return accepte('raison', decision ? premiere.nuit : undefined);
+}
+
+/**
+ * Couchers repoussés des nuits de `du` à `au` (02/12) : chaque exception `coucher` dont le
+ * coucher appliqué recule par rapport à celui que donnaient les exceptions créées avant elle.
+ */
+export function reportsDuCoucher(contexte: Contexte, du: DateLocale, au: DateLocale): ReportDuCoucher[] {
+  const triees = exceptionsTriees(contexte.exceptions);
+  const reports: ReportDuCoucher[] = [];
+  triees.forEach((e, i) => {
+    const d = e.demande;
+    if (d.type !== 'coucher' || d.nuit < du || d.nuit > au) return;
+    const avant = coucherApplique({ ...contexte, exceptions: triees.slice(0, i) }, d.nuit);
+    const apres = coucherApplique({ ...contexte, exceptions: triees.slice(0, i + 1) }, d.nuit);
+    if (apres <= avant) return;
+    reports.push({ nuit: d.nuit, exception: e.id, le: e.creeeLe, avant: ecrireInstant(avant), apres: ecrireInstant(apres), raison: e.raison ?? null });
+  });
+  return reports;
 }
