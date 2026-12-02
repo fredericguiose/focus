@@ -118,38 +118,39 @@ export interface Avancement {
 }
 
 /**
- * `prioritaires` : P1/P2 (todoist.prioritaires, hors étiquettes exclues, assignées à moi) ouvertes
- * à échéance ≤ jour, plus les terminées du jour : échéance = jour (même cochée la veille), ou en
- * retard et cochée depuis le lever. Une tâche faite en avance (échéance future) ne compte pas.
+ * `prioritaires` : P1/P2 (todoist.prioritaires, hors étiquettes exclues, assignées à moi). Faite :
+ * cochée depuis le lever (`termineeLe` ou une occurrence de `cocheeLe` : une récurrente cochée
+ * reste ouverte avec l'échéance suivante, elle compte quand même, 02/12), ou terminée avec
+ * l'échéance du jour (cochée la veille au soir). Sinon, ouverte à échéance ≤ jour : à faire.
  * `retards` : la photo des retards du jour ; une tâche absente des faits est réputée close.
  */
 export function avancement(config: Config, faits: FaitsTodoist, jour: DateLocale, lever: number, taches: Prorata['taches']): Avancement {
   let total = 0;
   let faites = 0;
   let derniere: number | null = null;
-  const compter = (t: Tache | undefined, faite: boolean) => {
+  const compter = (faite: boolean, le: number | null) => {
     total += 1;
     if (!faite) return;
     faites += 1;
-    if (t?.termineeLe) derniere = Math.max(derniere ?? -Infinity, lireInstant(t.termineeLe));
+    if (le !== null) derniere = Math.max(derniere ?? -Infinity, le);
   };
   if (taches === 'retards') {
     const parId = new Map(faits.taches.map((t) => [t.id, t]));
     for (const id of faits.photosRetards[jour] ?? []) {
       const t = parId.get(id);
-      compter(t, !t || t.terminee);
+      compter(!t || t.terminee, t?.termineeLe ? lireInstant(t.termineeLe) : null);
     }
     return { total, faites, derniere };
   }
   const exclues = config.todoist.etiquettesExclues;
   for (const t of faits.taches) {
-    if (!t.assigneeAMoi || t.echeance === null || !config.todoist.prioritaires.includes(t.priorite)) continue;
+    if (!t.assigneeAMoi || !config.todoist.prioritaires.includes(t.priorite)) continue;
     if (t.etiquettes.some((e) => exclues.includes(e))) continue;
-    if (!t.terminee) {
-      if (t.echeance <= jour) compter(t, false);
-    } else if (t.echeance === jour || (t.echeance < jour && t.termineeLe !== null && lireInstant(t.termineeLe) >= lever)) {
-      compter(t, true);
-    }
+    const cochees = [t.termineeLe, ...(t.cocheeLe ?? [])].filter((x): x is string => x !== null).map(lireInstant);
+    const depuisLeLever = cochees.filter((x) => x >= lever);
+    if (depuisLeLever.length > 0) compter(true, Math.max(...depuisLeLever));
+    else if (t.terminee && t.echeance === jour) compter(true, cochees.length > 0 ? Math.max(...cochees) : null);
+    else if (!t.terminee && t.echeance !== null && t.echeance <= jour) compter(false, null);
   }
   return { total, faites, derniere };
 }

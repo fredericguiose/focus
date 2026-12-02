@@ -284,6 +284,16 @@ describe('GET /v1/statut : soirée au prorata des P1/P2 (02/12)', () => {
     });
   });
 
+  it('récurrente P2 cochée aujourd\'hui (échéance suivante) et 2 P1 ouvertes : 1/3', async () => {
+    await poserTaches([
+      tache({ id: 'prospect', priorite: 'p2', echeance: '2026-11-10', cocheeLe: ['2026-11-03T09:00:00Z'] }),
+      tache({ id: 'a' }),
+      tache({ id: 'b' }),
+    ]);
+    const r = await api.get('/v1/statut', web);
+    expect(r.corps.journee.ouverture).toBe('2026-11-03T19:10:00Z');
+  });
+
   it('aucune faite : la soirée n\'ouvre qu\'à coucher − 30 min', async () => {
     await poserTaches([tache({ id: 'a' }), tache({ id: 'b' })]);
     expect((await api.get('/v1/statut', web)).corps.journee.ouverture).toBe('2026-11-03T20:00:00Z');

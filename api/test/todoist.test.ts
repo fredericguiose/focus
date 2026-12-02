@@ -160,7 +160,7 @@ describe('adaptateur Todoist v1', () => {
     });
     const faits = await client.recupererFaits(PARAMS);
     const activites = appels.find((u) => u.pathname.endsWith('/activities'))!;
-    expect(JSON.parse(activites.searchParams.get('object_event_types')!)).toEqual(['item:updated', 'note:added']);
+    expect(JSON.parse(activites.searchParams.get('object_event_types')!)).toEqual(['item:updated', 'item:completed', 'note:added']);
     expect(faits.reports).toEqual([
       {
         tacheId: '1',
@@ -177,6 +177,29 @@ describe('adaptateur Todoist v1', () => {
       expect.objectContaining({ tacheId: '9', vers: '2026-11-05', documente: true }),
       expect.objectContaining({ tacheId: '10', documente: false }),
     ]);
+  });
+
+  it('récurrente cochée (02/12) : occurrence gardée dans cocheeLe, passage à la suivante pas compté en report', async () => {
+    const coche = (id: string, le: string, initiateur: string | null = MOI): EvenementTodoist => ({
+      object_type: 'item', object_id: id, event_type: 'completed', event_date: le, parent_item_id: null, initiator_id: initiateur, extra_data: { content: `Tâche ${id}` },
+    });
+    const { client, appels } = fauxTodoist({
+      actives: [[brute({ id: '1' }), brute({ id: '2' })]],
+      evenements: [
+        // « 1 nouveau prospect contacté », every friday : cochée, Todoist la pousse au vendredi suivant.
+        coche('r', '2026-11-03T09:00:00.000000Z'),
+        report('r', '2026-11-03', '2026-11-10', '2026-11-03T09:00:01.000000Z'),
+        // Cochée par quelqu'un d'autre : ignorée.
+        coche('x', '2026-11-03T09:10:00Z', AUTRE),
+      ],
+      parIds: [brute({ id: 'r', content: '1 nouveau prospect contacté', priority: 3, due: { date: '2026-11-10', is_recurring: true } })],
+    });
+    const faits = await client.recupererFaits({ ...PARAMS, idUtilisateur: MOI });
+    expect(faits.reports).toEqual([]);
+    expect(faits.taches.find((t) => t.id === 'r')).toMatchObject({ priorite: 'p2', terminee: false, echeance: '2026-11-10', cocheeLe: ['2026-11-03T09:00:00Z'] });
+    expect(faits.taches.map((t) => t.id).sort()).toEqual(['1', '2', 'r']);
+    // Une seule requête par identifiants, pour la récurrente absente du filtre.
+    expect(appels.filter((u) => u.pathname.endsWith('/tasks')).map((u) => u.searchParams.get('ids'))).toEqual(['r']);
   });
 
   it('échéances de /activities au format réel : fin de journée du compte Todoist, en UTC', () => {

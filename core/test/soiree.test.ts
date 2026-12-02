@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lireConfig, validerConfig } from '../src/config';
+import { avancement } from '../src/conditions';
 import { etat } from '../src/etat';
 import { expliquer } from '../src/explication';
 import { journee } from '../src/journee';
@@ -72,9 +73,26 @@ describe('soirée libre au prorata des P1/P2 du jour (02/12)', () => {
     expect(ouverture([hier, p1()])).toBe('2026-11-03T20:00:00Z');
   });
 
-  it('une tâche du jour cochée la veille au soir compte comme faite ; faite en avance (échéance future), non', () => {
+  it('une tâche du jour cochée la veille au soir compte comme faite ; cochée depuis le lever, faite quelle que soit l\'échéance', () => {
     expect(ouverture([faite('2026-11-02T21:00:00Z')])).toBe('2026-11-03T15:00:00Z'); // 100 % : bonus, plancher 16:00
-    expect(ouverture([faite('2026-11-03T09:00:00Z', { echeance: '2026-11-04' }), p1()])).toBe('2026-11-03T20:00:00Z');
+    expect(ouverture([faite('2026-11-03T09:00:00Z', { echeance: '2026-11-04' }), p1()])).toBe('2026-11-03T18:45:00Z');
+    // Faite en avance mais cochée avant le lever (la veille) : hors compte.
+    expect(ouverture([faite('2026-11-02T21:00:00Z', { echeance: '2026-11-04' }), p1()])).toBe('2026-11-03T20:00:00Z');
+  });
+
+  it('récurrente cochée aujourd\'hui (cas réel du 02/12) : faite, même avec l\'échéance suivante', () => {
+    // « 1 nouveau prospect contacté », P2, every friday, cochée le vendredi 06/11 à 15:00 : Todoist
+    // la laisse ouverte au vendredi suivant. Deux P1 encore ouvertes : 1/3, pas 0/2.
+    const VEN = '2026-11-06';
+    const prospect = tache({ contenu: '1 nouveau prospect contacté', priorite: 'p2', echeance: '2026-11-13', cocheeLe: ['2026-11-06T14:00:00Z'] });
+    const ouvertes = [p1({ echeance: VEN }), p1({ echeance: VEN })];
+    const c = contexte(`${VEN}T15:00:00Z`, { config, faits: faits({ taches: [prospect, ...ouvertes] }) });
+    expect(avancement(config, c.faits, VEN, Date.parse(journee(c, VEN).lever), 'prioritaires')).toEqual({ total: 3, faites: 1, derniere: Date.parse('2026-11-06T14:00:00Z') });
+    // Vendredi : normale 18:00 (17:00Z), rien fait 22:30 (21:30Z) ; 1/3 → 20:00Z.
+    expect(journee(c, VEN).ouverture).toBe('2026-11-06T20:00:00Z');
+    // Cochée la semaine d'avant : ne compte pas aujourd'hui.
+    const ancienne = { ...prospect, cocheeLe: ['2026-10-30T14:00:00Z'] };
+    expect(avancement(config, faits({ taches: [ancienne, ...ouvertes] }), VEN, Date.parse(journee(c, VEN).lever), 'prioritaires').total).toBe(2);
   });
 
   it('étiquettes exclues et tâches d\'un autre : hors du compte', () => {

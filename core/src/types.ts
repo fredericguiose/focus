@@ -202,6 +202,11 @@ export interface Tache {
   deadline: DateLocale | null;
   terminee: boolean;
   termineeLe: Instant | null;
+  /**
+   * Occurrences cochées vues dans le journal Todoist (`item:completed`, 02/12). Une récurrente
+   * cochée reste ouverte avec l'échéance suivante : c'est la seule trace qu'elle a été faite.
+   */
+  cocheeLe?: Instant[];
   creeeLe: Instant;
   assigneeAMoi: boolean;
 }

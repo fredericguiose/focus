@@ -136,7 +136,7 @@ export function dateEcheanceActivite(v: string, fuseau: string): DateLocale {
   return dateDepuisTodoist(v, fuseau);
 }
 
-function versTache(t: TacheTodoist, moi: string, fuseau: string): Tache {
+function versTache(t: TacheTodoist, moi: string, fuseau: string, cochees: Instant[] = []): Tache {
   return {
     id: String(t.id),
     contenu: t.content,
@@ -146,6 +146,7 @@ function versTache(t: TacheTodoist, moi: string, fuseau: string): Tache {
     deadline: t.deadline?.date ?? null,
     terminee: Boolean(t.checked || t.completed_at),
     termineeLe: t.completed_at ? instantTodoist(t.completed_at) : null,
+    ...(cochees.length > 0 ? { cocheeLe: cochees } : {}),
     creeeLe: t.added_at ? instantTodoist(t.added_at) : versInstant(0),
     assigneeAMoi: !t.responsible_uid || String(t.responsible_uid) === moi,
   };
@@ -162,11 +163,31 @@ interface Candidat {
 }
 
 /**
+ * Occurrences cochées par tâche (`item:completed` du journal, 02/12), par moi ou sans initiateur
+ * connu. Une récurrente cochée reste ouverte avec l'échéance suivante : c'est la seule trace.
+ */
+export function cocheesParTache(evenements: EvenementTodoist[], moi: string): Map<string, Instant[]> {
+  const cochees = new Map<string, Instant[]>();
+  for (const e of evenements) {
+    if (e.object_type !== 'item' || e.event_type !== 'completed') continue;
+    if (e.initiator_id !== null && String(e.initiator_id) !== moi) continue;
+    const id = String(e.object_id);
+    cochees.set(id, [...(cochees.get(id) ?? []), instantTodoist(e.event_date)].sort());
+  }
+  return cochees;
+}
+
+/** Une récurrente cochée passe à l'échéance suivante : ce changement de date n'est pas un report. */
+const ECART_COCHE_REPORT_MS = 60_000;
+
+/**
  * Un report = l'échéance passe d'un jour ≤ jour du geste à un jour > jour du geste (ou
  * disparaît). Ne comptent pas : poser une date sur une tâche qui n'en avait pas, rapprocher
- * une date, et les gestes faits par quelqu'un d'autre ou par le système (initiateur absent).
+ * une date, les gestes faits par quelqu'un d'autre ou par le système (initiateur absent), et le
+ * passage à l'occurrence suivante d'une récurrente cochée (à moins d'une minute de la coche).
  */
 export function detecterReports(evenements: EvenementTodoist[], moi: string, fuseau: string): Candidat[] {
+  const cochees = cocheesParTache(evenements, moi);
   const modifs = evenements
     .filter((e) => e.object_type === 'item' && e.event_type === 'updated')
     .sort((a, b) => ms(instantTodoist(a.event_date)) - ms(instantTodoist(b.event_date)));
@@ -187,6 +208,7 @@ export function detecterReports(evenements: EvenementTodoist[], moi: string, fus
     if (vers <= jour) continue;
     // L'interface émet parfois plusieurs événements pour un seul geste : un report par tâche et par jour.
     const tacheId = String(e.object_id);
+    if ((cochees.get(tacheId) ?? []).some((c) => Math.abs(ms(c) - ms(le)) <= ECART_COCHE_REPORT_MS)) continue;
     const cle = `${tacheId}|${jour}`;
     if (vus.has(cle)) continue;
     vus.add(cle);
@@ -283,7 +305,7 @@ export function creerClientTodoist({ jeton, fetch: f = (u, i) => fetch(u, i), ba
         toutes<EvenementTodoist>(
           'activities',
           {
-            object_event_types: JSON.stringify(['item:updated', 'note:added']),
+            object_event_types: JSON.stringify(['item:updated', 'item:completed', 'note:added']),
             // Un jour de marge : on ne sait pas dans quel fuseau Todoist lit cette date.
             date_from: ajouterJours(aujourdhui, -JOURS_HISTORIQUE - 1),
           },
@@ -294,15 +316,23 @@ export function creerClientTodoist({ jeton, fetch: f = (u, i) => fetch(u, i), ba
       const connues = new Map<string, TacheTodoist>();
       for (const t of terminees) connues.set(String(t.id), t);
       for (const t of actives) connues.set(String(t.id), t);
-      const taches = [...connues.values()].map((t) => versTache(t, moi, p.fuseau));
 
       const candidats = detecterReports(evenements, moi, p.fuseau).filter((r) => ms(r.le) >= debutReports);
-      // Une tâche reportée à plus tard n'est plus dans le filtre du jour : on va la chercher.
-      const absentes = [...new Set(candidats.map((r) => r.tacheId))].filter((id) => !connues.has(id));
+      // Coches récentes (depuis la veille) : une récurrente cochée sort souvent du filtre du jour.
+      const cochees = new Map([...cocheesParTache(evenements, moi)].map(([id, l]) => [id, l.filter((c) => ms(c) >= debutReports)] as const).filter(([, l]) => l.length > 0));
+      // Une tâche reportée à plus tard, ou récurrente cochée, n'est plus dans le filtre du jour : on
+      // va la chercher (même requête pour les deux).
+      const absentes = [...new Set([...candidats.map((r) => r.tacheId), ...cochees.keys()])].filter((id) => !connues.has(id));
       for (let i = 0; i < absentes.length; i += TAILLE_PAGE) {
         const lot = absentes.slice(i, i + TAILLE_PAGE);
         for (const t of await toutes<TacheTodoist>('tasks', { ids: lot.join(',') }, 'results')) connues.set(String(t.id), t);
       }
+      // Les tâches allées chercher pour un report gardent leur place hors du jour : seules celles du
+      // filtre, les terminées et les cochées entrent dans les faits.
+      const dansLesFaits = new Set([...terminees, ...actives].map((t) => String(t.id)).concat([...cochees.keys()]));
+      const taches = [...connues.values()]
+        .filter((t) => dansLesFaits.has(String(t.id)))
+        .map((t) => versTache(t, moi, p.fuseau, cochees.get(String(t.id))));
 
       const suiviDeadlines = suivreDeadlines(p.suiviDeadlines, connues.values(), maintenant);
       const notes = commentairesParTache(evenements, p.commentaireMin);
