@@ -404,9 +404,10 @@ export async function ouvrirSession(deps: Dependances, db: D1Database, jeton: Je
   const apps = deplierApps(config, listeDeTextes(corps, 'apps', { min: 1 }));
 
   exigerSessionPossible(deps.moteur, contexte, appareil);
-  const deja = ouvertes.find((s) => s.session.appareil === appareil);
+  // Plusieurs sessions en parallèle sur un appareil (02/12), mais une seule par tâche.
+  const deja = ouvertes.find((s) => s.session.appareil === appareil && s.session.tache_id === tacheId);
   if (deja) {
-    throw new ErreurApi(409, 'session_deja_ouverte', 'Une session est déjà ouverte sur cet appareil : y ajouter l\'app.', {
+    throw new ErreurApi(409, 'session_deja_ouverte', 'Une session est déjà ouverte pour cette tâche sur cet appareil : y ajouter l\'app.', {
       session_id: deja.session.id,
     });
   }
@@ -459,8 +460,8 @@ export async function ouvrirSession(deps: Dependances, db: D1Database, jeton: Je
       ...instructionsInvalider(db, jeton.utilisateur),
     ]);
   } catch (e) {
-    // Deux ouvertures simultanées : l'index unique tranche.
-    if (String(e).includes('UNIQUE')) throw new ErreurApi(409, 'session_deja_ouverte', 'Une session vient d\'être ouverte sur cet appareil.');
+    // Deux ouvertures simultanées pour la même tâche : l'index unique tranche.
+    if (String(e).includes('UNIQUE')) throw new ErreurApi(409, 'session_deja_ouverte', 'Une session vient d\'être ouverte pour cette tâche sur cet appareil.');
     throw e;
   }
   // Fin au plus tard : le plafond (le cumul avance d'autant plus vite qu'il y a de sessions ouvertes) ou le prochain mode interdit.

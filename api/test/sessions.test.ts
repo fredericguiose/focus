@@ -117,13 +117,24 @@ describe('sessions (§4.5)', () => {
     expect(r.corps).toMatchObject({ erreur: 'plafond_atteint', cumul_min: 180, plafond_min: 180 });
   });
 
-  it('une seule session ouverte par appareil ; ajouter une app est gratuit', async () => {
+  it('une seule session ouverte par tâche et par appareil ; ajouter une app est gratuit', async () => {
     const s = await ouvrir();
     expect((await api.post('/v1/sessions', web, OUVERTURE)).corps.erreur).toBe('session_deja_ouverte');
     const r = await api.post(`/v1/sessions/${s.id}/apps`, web, { app: 'gemini' });
     expect(r.corps.session.apps).toEqual(['chatgpt', 'gemini']);
     expect(r.corps.session.question.id).toBe(s.question.id);
     expect((await api.post(`/v1/sessions/${s.id}/apps`, web, { app: 'inconnue' })).statut).toBe(422);
+  });
+
+  it('sessions en parallèle sur un même appareil, une par tâche (02/12)', async () => {
+    await poserTaches([tache({ id: '1', contenu: 'DM de maths' }), tache({ id: '4', contenu: 'Démo CDG' })]);
+    const a = await api.post('/v1/sessions', web, OUVERTURE);
+    expect(a.statut).toBe(201);
+    const b = await api.post('/v1/sessions', web, { ...OUVERTURE, tache_id: '4', apps: ['gemini'] });
+    expect(b.statut).toBe(201);
+    expect(b.corps.session.id).not.toBe(a.corps.session.id);
+    const planning = await api.get('/v1/planning', pc);
+    expect(planning.corps.sessions.map((s: { tache: { id: string } }) => s.tache.id).sort()).toEqual(['1', '4']);
   });
 
   it('attente progressive : 0, 3, 5, 10, 15, 20, 20 s ; « continue » trop tôt refusé', async () => {
