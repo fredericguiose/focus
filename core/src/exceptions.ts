@@ -6,6 +6,7 @@
 // une nuit commencée ne se rouvre plus.
 
 import type { Contexte, DateLocale, DemandeException, Exception, FrictionFournie, Journee, PrixException, ReportDuCoucher } from './types';
+import { avancement } from './conditions';
 import { coucherApplique, engagementsDuJour, exceptionsTriees, journee, journeeCourante, nuitDe, reveilLibre, routineDuJour } from './journee';
 import { ajouterJours, dateCourte, ecartJours, ecrireInstant, estDate, estHeure, instantLocal, lireInstant, local, minutesDe } from './temps';
 
@@ -319,9 +320,16 @@ export function prixException(contexte: Contexte, demande: DemandeException, fri
   const ouverte = (n: NuitComparee) => t >= lireInstant(n.avant.ouverture);
   // Sommeil prévu, compté depuis l'endormissement (coucher + délai d'endormissement).
   const sommeilDe = (n: NuitComparee) => sommeil.cibleMin - n.apres.detteNuitMin;
+  // 02/12 (Frédéric : « si j'ai fait aucune tâche ok sinon non ») : le plancher de nuit n'est
+  // ouvert qu'après l'ouverture ET si au moins une P1/P2 du jour est faite ; sinon le minimum tient.
+  const uneFaite = (n: NuitComparee) =>
+    avancement(contexte.config, contexte.faits, n.nuit, lireInstant(n.avant.lever), 'prioritaires').faites > 0;
   const sousLePlafond = (facultatif: boolean): PrixException | undefined => {
     for (const n of ciblees) {
-      const [plafond, nom] = ouverte(n) ? [sommeil.plancherNuitMin, 'le plancher de nuit'] : [sommeil.minimumMin, 'le minimum'];
+      const plancher = ouverte(n) && uneFaite(n);
+      const [plafond, nom] = plancher
+        ? [sommeil.plancherNuitMin, 'le plancher de nuit']
+        : [sommeil.minimumMin, ouverte(n) ? 'le minimum (aucune tâche P1/P2 faite : pas de plancher de nuit)' : 'le minimum'];
       const prevu = sommeilDe(n);
       if (prevu < plafond) {
         const quelle = n.nuit === nuit ? '' : ` la nuit du ${dateCourte(n.nuit)}`;

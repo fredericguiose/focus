@@ -312,7 +312,7 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   | Moment de la demande | Friction | Plafond de sommeil | Limite |
   |---|---|---|---|
   | avant ouverture(D) | `raison` ≥ 50 caractères | sommeil prévu ≥ `minimum` | aucune |
-  | après ouverture(D), avant coucher(D) | `raison` ≥ 50 caractères | sommeil ≥ `plancher_nuit` | aucune (02/12) |
+  | après ouverture(D), avant coucher(D) | `raison` ≥ 50 caractères | sommeil ≥ `plancher_nuit` si au moins une P1/P2 du jour D est faite (même compte que le prorata), sinon ≥ `minimum` (02/12 : « si j'ai fait aucune tâche ok sinon non ») | aucune (02/12) |
   | après coucher(D) (verrou posé) | — | — | **refus** pour `coucher` : « la nuit a commencé à HH:MM : le verrou est posé, le coucher ne recule plus » |
 
   02/12 (CDC §17) : plus de phrase, plus de « une fois par nuit ». Le coucher se repousse autant

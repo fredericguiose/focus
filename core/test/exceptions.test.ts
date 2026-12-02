@@ -5,7 +5,7 @@ import { engagementsPrevus, journee, journeeCourante } from '../src/journee';
 import { verifierEngagements } from '../src/verification';
 import { lireInstant } from '../src/temps';
 import type { Exception } from '../src/types';
-import { contexte, EXEMPLE, exception, remplacer } from './aides';
+import { contexte, EXEMPLE, exception, faits, remplacer, tache } from './aides';
 
 // Nuit du lundi 02/11 : ouverture 20:30 (19:30Z), coucher 22:30 (21:30Z), lever mardi 06:30 (05:30Z).
 const NUIT = '2026-11-02';
@@ -15,6 +15,8 @@ const RAISON = 'Exposé de groupe à rendre demain matin, la partie commune arri
 const FRICTION = { raison: RAISON };
 const MOTIF = { raison: RAISON };
 const coucher = (heure: string, nuit = NUIT) => ({ type: 'coucher' as const, nuit, heure });
+// 02/12 : le plancher de nuit (6 h) suppose au moins une P1/P2 du jour faite.
+const UNE_FAITE = faits({ taches: [tache({ priorite: 'p1', echeance: NUIT, terminee: true, termineeLe: '2026-11-02T10:00:00Z' })] });
 
 describe('exceptions — resserrer', () => {
   it('toujours permis, sans friction, même après l\'ouverture', () => {
@@ -91,16 +93,16 @@ describe('exceptions — décision de nuit (après l\'ouverture)', () => {
     expect(ok).toMatchObject({ admissible: true, friction: 'raison', nuitDecision: NUIT });
   });
 
-  it('plancher de 6 h', () => {
-    expect(prixException(contexte(APRES_OUVERTURE), coucher('00:30'), FRICTION).admissible).toBe(true);
-    const p = prixException(contexte(APRES_OUVERTURE), coucher('00:45'), FRICTION);
+  it('plancher de 6 h, si au moins une P1/P2 du jour est faite', () => {
+    expect(prixException(contexte(APRES_OUVERTURE, { faits: UNE_FAITE }), coucher('00:30'), FRICTION).admissible).toBe(true);
+    const p = prixException(contexte(APRES_OUVERTURE, { faits: UNE_FAITE }), coucher('00:45'), FRICTION);
     expect(p.admissible).toBe(false);
     expect(p.motifRefus).toBe('sommeil prévu 5h45, sous le plancher de nuit de 6h00');
   });
 
   it('autant de fois que voulu jusqu\'au verrou, raison à chaque fois (02/12)', () => {
     const deja: Exception = { ...exception(coucher('23:00'), '2026-11-02T19:45:00Z', true), nuitDecision: NUIT };
-    const c = contexte(APRES_OUVERTURE, { exceptions: [deja] });
+    const c = contexte(APRES_OUVERTURE, { exceptions: [deja], faits: UNE_FAITE });
     expect(journee(c, NUIT).decisionDeNuitPrise).toBe(true);
     const p = prixException(c, coucher('23:30'), FRICTION);
     expect(p).toMatchObject({ admissible: true, friction: 'raison', nuitDecision: NUIT });
@@ -108,6 +110,18 @@ describe('exceptions — décision de nuit (après l\'ouverture)', () => {
     expect(prixException(c, coucher('23:30'))).toMatchObject({ admissible: false, frictionManquante: true });
     // Le plancher de 6 h reste absolu, quel que soit le nombre de reports.
     expect(prixException(c, coucher('00:45'), FRICTION).motifRefus).toBe('sommeil prévu 5h45, sous le plancher de nuit de 6h00');
+  });
+
+  it('aucune P1/P2 faite (02/12) : le minimum de 7 h tient toute la soirée, pas de plancher de 6 h', () => {
+    // Lever mardi 06:30, endormissement 0 : coucher 23:30 = 7 h, 23:45 = 6 h 45.
+    expect(prixException(contexte(APRES_OUVERTURE), coucher('23:30'), FRICTION).admissible).toBe(true);
+    const p = prixException(contexte(APRES_OUVERTURE), coucher('23:45'), FRICTION);
+    expect(p).toMatchObject({ admissible: false, friction: 'raison' });
+    expect(p.motifRefus).toBe('sommeil prévu 6h45, sous le minimum (aucune tâche P1/P2 faite : pas de plancher de nuit) de 7h00');
+    // Une P1/P2 seulement ouverte n'y change rien ; une seule faite suffit.
+    const ouverte = faits({ taches: [tache({ priorite: 'p1', echeance: NUIT })] });
+    expect(prixException(contexte(APRES_OUVERTURE, { faits: ouverte }), coucher('23:45'), FRICTION).admissible).toBe(false);
+    expect(prixException(contexte(APRES_OUVERTURE, { faits: UNE_FAITE }), coucher('23:45'), FRICTION).admissible).toBe(true);
   });
 
   it('verrou posé : le coucher d\'une nuit commencée ne recule plus ; l\'avancer reste libre', () => {
@@ -395,7 +409,7 @@ describe('exceptions — une exception d\'un autre jour qui desserre ce soir (re
 
   it('une décision déjà prise ce soir n\'empêche pas la suivante (02/12)', () => {
     const prise: Exception = { ...exception(retire, '2026-11-02T20:16:00Z', true), nuitDecision: NUIT };
-    const c = ctx('2026-11-02T20:20:00Z', [prise]);
+    const c = { ...ctx('2026-11-02T20:20:00Z', [prise]), faits: UNE_FAITE };
     expect(journee(c, NUIT).decisionDeNuitPrise).toBe(true);
     expect(prixException(c, coucher('23:45'), FRICTION)).toMatchObject({ admissible: true, friction: 'raison', nuitDecision: NUIT });
   });

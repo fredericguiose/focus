@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Horloge, MARDI, client, creerJeton, installerConfig } from './aides';
+import { Horloge, MARDI, client, creerJeton, installerConfig, poserTaches, tache } from './aides';
 
 const RAISON = 'Une raison suffisamment longue pour dépasser les cinquante caractères.';
 const nombre = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM exceptions').first<{ n: number }>())!.n;
@@ -153,6 +153,16 @@ describe('exceptions — revue du 01/11', () => {
     expect(await nombre()).toBe(0);
     const p = await api.get('/v1/planning', pc);
     expect(p.corps.segments[0]).toMatchObject({ mode: 'NIGHT_LOCK', fin: '2026-11-03T05:30:00Z' });
+  });
+
+  it('plancher de 6 h seulement si une P1/P2 du jour est faite (02/12)', async () => {
+    horloge.regler('2026-11-03T19:00:00Z'); // soirée ouverte ; lever mercredi 05:30 : 22:45 = 6 h 45
+    await poserTaches([tache({ id: 'a' })]);
+    const demande = { type: 'coucher', nuit: '2026-11-03', heure: '22:45', raison: RAISON };
+    const refus = await api.post('/v1/exceptions/prix', web, demande);
+    expect(refus.corps.prix).toMatchObject({ admissible: false, motif_refus: 'sommeil prévu 6h45, sous le minimum (aucune tâche P1/P2 faite : pas de plancher de nuit) de 7h00' });
+    await poserTaches([tache({ id: 'a', terminee: true, termineeLe: '2026-11-03T12:00:00Z' })], '2026-11-03T12:00:01Z');
+    expect((await api.post('/v1/exceptions', web, demande)).statut).toBe(201);
   });
 
   it('deux reports simultanés : tous deux journalisés, plus d\'index unique (migration 0007)', async () => {
