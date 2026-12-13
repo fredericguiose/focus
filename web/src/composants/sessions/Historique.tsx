@@ -27,6 +27,13 @@ export function nomDuJour(date: string, aujourdhui: string): string {
   return date === veille ? 'Hier' : formaterDateCourte(date);
 }
 
+/** « Claude, YouTube », ou « ChatGPT, Gemini, Claude et 19 autres » : une session peut ouvrir des groupes entiers. */
+export function resumeDesApps(apps: SessionPassee['apps'], visibles = 3): string {
+  const noms = apps.map((a) => a.nom);
+  if (noms.length <= visibles + 1) return noms.join(', ');
+  return `${noms.slice(0, visibles).join(', ')} et ${noms.length - visibles} autres`;
+}
+
 function Ligne({ session: s, fuseau }: { session: SessionPassee; fuseau: string }) {
   return (
     <li className="grid gap-0.5 py-2.5">
@@ -37,7 +44,7 @@ function Ligne({ session: s, fuseau }: { session: SessionPassee; fuseau: string 
         </span>
       </div>
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span>{s.apps.map((a) => a.nom).join(', ')}</span>
+        <span title={s.apps.map((a) => a.nom).join(', ')}>{resumeDesApps(s.apps)}</span>
         {s.motif_fin && s.motif_fin !== 'fermee' ? <Badge variant="outline">{FINS[s.motif_fin]}</Badge> : null}
       </div>
       {s.raison ? <p className="text-sm text-pretty">« {s.raison} »</p> : null}

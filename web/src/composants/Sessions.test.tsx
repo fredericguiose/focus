@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { GroupeApps } from '@/api/contrat';
 import { creerApiSimulee } from '@/api/simule';
+import { resumeDesApps } from '@/composants/sessions/Historique';
 import { EcranSessions } from '@/ecrans/Sessions';
 import { avancer, rendreAvecFocus, vider } from '@/test/rendu';
 
@@ -228,6 +229,13 @@ describe('historique des sessions (12/12)', () => {
     await vider();
     expect(lire).toHaveBeenLastCalledWith(30);
     expect(screen.queryByRole('button', { name: 'Voir les 30 derniers jours', hidden: true })).toBeNull();
+  });
+
+  it('une session qui a ouvert des groupes entiers : trois apps nommées, le reste compté', () => {
+    const apps = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `a${i}`, nom: `App ${i + 1}` }));
+    expect(resumeDesApps(apps(2))).toBe('App 1, App 2');
+    expect(resumeDesApps(apps(4))).toBe('App 1, App 2, App 3, App 4');
+    expect(resumeDesApps(apps(22))).toBe('App 1, App 2, App 3 et 19 autres');
   });
 
   it('n’affiche plus le temps ni le plafond de Claude Code', async () => {
