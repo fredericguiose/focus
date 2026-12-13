@@ -83,25 +83,31 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
           const pasMin = p.total > 0 ? Math.round((ms(p.si_rien_fait) - ms(p.si_tout_fait)) / 60_000 / p.total) : 0;
           const quoi = p.taches === 'retards' ? 'Retards rattrapés' : 'Tâches P1/P2 faites';
           return (
-            <li key={p.taches} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1">
-              <span className="flex items-baseline gap-2">
+            <li key={p.taches} className="grid gap-1">
+              <span className="flex items-baseline justify-between gap-3">
                 <span className="font-medium">{quoi}</span>
-                <span className={cn('tabular-nums', fini ? 'text-succes' : 'text-muted-foreground')}>{p.total === 0 ? 'rien à faire' : `${p.faites}/${p.total}`}</span>
-              </span>
-              <span className={cn('text-right tabular-nums', retient ? 'text-avertissement font-semibold' : fini ? 'text-succes' : 'text-muted-foreground')}>
-                {fini ? '' : 'donne '}
-                {h(p.ouverture)}
+                <span className={cn('font-semibold tabular-nums', fini ? 'text-succes' : 'text-foreground')}>{p.total === 0 ? 'rien à faire' : `${p.faites}/${p.total}`}</span>
               </span>
               {/* La barre se remplit avec ce qui est fait : pleine, ce compteur ne retient plus rien. */}
-              <span className="bg-muted col-span-2 h-1.5 overflow-hidden rounded-full" aria-hidden>
+              <span className="bg-muted h-1.5 overflow-hidden rounded-full" aria-hidden>
                 <span className={cn('block h-full rounded-full', fini ? 'bg-succes' : 'bg-avertissement')} style={{ width: `${p.total === 0 ? 100 : (p.faites / p.total) * 100}%` }} />
               </span>
-              {!fini && pasMin > 0 ? (
-                <span className="text-muted-foreground col-span-2 text-xs">
-                  {p.taches === 'retards' ? 'Chaque retard rattrapé' : 'Chaque tâche faite'} avance cette heure de{' '}
-                  <span className="text-foreground font-medium whitespace-nowrap">{formaterDuree(pasMin)}</span>.
+              {fini ? (
+                <span className="text-succes text-xs">Fini : ce compteur ne retient plus la soirée.</span>
+              ) : (
+                <span className="text-muted-foreground text-xs">
+                  À ce stade, il fixe l'ouverture à{' '}
+                  <span className={cn('font-semibold tabular-nums', retient ? 'text-avertissement' : 'text-foreground')}>{h(p.ouverture)}</span>
+                  {pasMin > 0 ? (
+                    <>
+                      . {p.taches === 'retards' ? 'Chaque retard rattrapé' : 'Chaque tâche faite'} l'avance de{' '}
+                      <span className="text-foreground font-medium whitespace-nowrap">{formaterDuree(pasMin)}</span>.
+                    </>
+                  ) : (
+                    '.'
+                  )}
                 </span>
-              ) : null}
+              )}
             </li>
           );
         })}
