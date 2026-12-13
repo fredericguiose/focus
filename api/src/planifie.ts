@@ -214,7 +214,8 @@ export async function photoDesRetards(db: D1Database, deps: Dependances, utilisa
 /** Photo de la nuit au coucher appliqué (historique) ; une seule par nuit. */
 export async function photoDeLaNuit(db: D1Database, deps: Dependances, utilisateur: string, charge: ContexteCharge, maintenant: Date) {
   const j = deps.moteur.journeeCourante(charge.contexte);
-  if (maintenant.getTime() < ms(j.coucherApplique)) return;
+  // 12/12 : coucher levé pour la nuit (mode « −6 h ») : la photo se prend dès l'entrée dans le mode.
+  if (maintenant.getTime() < ms(j.coucherApplique) && j.sousPlancherDepuis === undefined) return;
   const r = await db
     .prepare(
       `INSERT OR IGNORE INTO nuits (utilisateur, nuit, routine, lever, coucher_prevu, coucher_applique, decision_de_nuit, photo_le, version_config)

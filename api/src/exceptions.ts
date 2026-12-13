@@ -11,7 +11,7 @@ import { ErreurApi, requeteInvalide } from './erreurs';
 import { estDateLocale } from './temps';
 import { booleenFacultatif, type Corps, dateLocale, entierFacultatif, heureLocale, texte, texteFacultatif } from './validation';
 
-const TYPES = ['ajoute', 'retire', 'decale', 'deplace', 'arrete', 'decale_suite', 'coucher', 'avancer_coucher'] as const;
+const TYPES = ['ajoute', 'retire', 'decale', 'deplace', 'arrete', 'decale_suite', 'coucher', 'avancer_coucher', 'sous_plancher'] as const;
 
 const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -109,6 +109,9 @@ function lireDemande(corps: Corps, contexte: Contexte, moteur: Moteur): DemandeE
         nuit: corps.nuit === undefined ? moteur.journeeCourante(contexte).date : dateLocale(corps, 'nuit'),
         a: contexte.maintenant,
       };
+    case 'sous_plancher':
+      // 12/12 : renoncer au coucher de la nuit en cours (mode « −6 h »).
+      return { type, nuit: corps.nuit === undefined ? moteur.journeeCourante(contexte).date : dateLocale(corps, 'nuit') };
     default:
       throw requeteInvalide(`Champ « type » : un parmi ${TYPES.join(', ')}.`, { champ: 'type' });
   }
@@ -205,6 +208,23 @@ function vuePrix(p: PrixException) {
     nuit_decision: p.nuitDecision ?? null,
     lever_plafonne: p.leverPlafonne ?? null,
     coucher_fige: p.coucherFige ?? null,
+    // 12/12 (nuit) : présents seulement quand le moteur les donne.
+    ...(p.raisonMin !== undefined ? { raison_min: p.raisonMin } : {}),
+    ...(p.phraseAttendue !== undefined ? { phrase_attendue: p.phraseAttendue } : {}),
+    ...(p.coucherAuPlusTard !== undefined ? { coucher_au_plus_tard: p.coucherAuPlusTard } : {}),
+    ...(p.retirables
+      ? {
+          retirables: p.retirables.map((r) => ({
+            date: r.date,
+            engagement: r.engagement,
+            nom: r.nom,
+            lever_apres: r.leverApres,
+            gain_min: r.gainMin,
+            raison_exigee: r.raisonExigee,
+          })),
+        }
+      : {}),
+    ...(p.sousPlancherPossible ? { sous_plancher_possible: true } : {}),
   };
 }
 
@@ -217,8 +237,10 @@ interface Etape {
 async function calculer(deps: Dependances, db: D1Database, jeton: JetonAuthentifie, corps: Corps) {
   const { contexte, version } = await chargerContexte(db, jeton.utilisateur, deps.maintenant());
   const raison = texteFacultatif(corps, 'raison', 2000);
-  // 02/12 : plus de phrase à recopier ; un ancien client qui l'envoie encore n'est pas refusé.
-  const friction: FrictionFournie = raison !== undefined ? { raison } : {};
+  // 02/12 : plus de phrase à recopier avant le verrou ; un ancien client qui l'envoie encore n'est
+  // pas refusé. 12/12 : la phrase sert de nouveau, après le verrou et pour renoncer au coucher.
+  const phrase = texteFacultatif(corps, 'phrase', 500);
+  const friction: FrictionFournie = { ...(raison !== undefined ? { raison } : {}), ...(phrase !== undefined ? { phrase } : {}) };
   let etapes: [Etape, ...Etape[]];
   if (corps.type === 'deplace' || corps.type === 'decale_suite') {
     // Deux exceptions liées : un déplacement (retrait puis ajout ailleurs), ou une répétition qui
@@ -257,11 +279,11 @@ export async function enregistrerException(deps: Dependances, db: D1Database, je
       throw new ErreurApi(422, 'exception_refusee', prix.motifRefus ?? 'Exception refusée.', vueEtapes(etapes));
     }
     // Garde-fou : le moteur vérifie le contenu de la friction ; on refuse au moins son absence.
-    if (prix.friction === 'raison' && !friction.raison) {
+    if (prix.friction !== 'aucune' && !friction.raison) {
       throw new ErreurApi(422, 'friction_manquante', 'Cette exception demande une raison.', vueEtapes(etapes));
     }
   }
-  const jourDe = (d: DemandeException) => (d.type === 'coucher' || d.type === 'avancer_coucher' ? d.nuit : d.date);
+  const jourDe = (d: DemandeException) => ('nuit' in d ? d.nuit : d.date);
   const appareil = typeof corps.appareil === 'string' && corps.appareil !== '' ? corps.appareil.slice(0, 100) : jeton.nom;
   const inserer = (ident: string, d: DemandeException, raisonLigne: string | null, nuitDecision: string | null) =>
     db

@@ -53,6 +53,7 @@ export const CLES_JOURNEE = [
   'prix_du_report_min',
   'dette_nuit_min',
   'decision_de_nuit_prise',
+  'sous_plancher_depuis',
 ] as const;
 
 export const CLES_APPAREIL = [

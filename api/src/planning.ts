@@ -1,5 +1,5 @@
 // Planning d'un appareil (§4.3), statut pour l'interface, tâches du jour, raison d'un blocage.
-import type { ActionsIphone, ActionsPc, Config, Contexte, DateLocale, FaitsTodoist, EngagementPrevu, JournalDesCouchers, JournalDesLevers, Journee, Mesure, Moteur, Segment, SortieMode, SuiviDesMesures } from '../../core/src/types';
+import type { ActionsIphone, ActionsPc, Config, ConfigNuit, Contexte, DateLocale, FaitsTodoist, EngagementPrevu, JournalDesCouchers, JournalDesLevers, Journee, Mesure, Moteur, Segment, SortieMode, SuiviDesMesures } from '../../core/src/types';
 import { tachesQuiRetiennent } from '../../core/src/conditions';
 import { dettesHebdomadaires, lundiDe, nuitsDeLaSemaine, SEMAINES_DE_BILAN, semaineAffichee } from '../../core/src/dette';
 import { JOURS_DU_JOURNAL_DES_LEVERS } from '../../core/src/levers';
@@ -146,6 +146,8 @@ function vueJournee(j: Journee) {
     prix_du_report_min: j.prixDuReportMin,
     dette_nuit_min: j.detteNuitMin,
     decision_de_nuit_prise: j.decisionDeNuitPrise,
+    // 12/12 : coucher levé pour la nuit (mode « −6 h ») depuis cet instant ; null sinon.
+    sous_plancher_depuis: j.sousPlancherDepuis ?? null,
   };
 }
 
@@ -208,31 +210,45 @@ export function appareilPrincipal(config: Config): string | null {
 
 export const NUITS_DU_STATUT = 7;
 
-export type Phase = 'journee' | 'soiree' | 'nuit';
+/** `sans_coucher` (12/12) : le coucher de la nuit est levé (mode « −6 h »), jusqu'à « Je vais dormir » ou au lever. */
+export type Phase = 'journee' | 'soiree' | 'nuit' | 'sans_coucher';
 
 export function phaseDe(j: Journee, maintenant: Date): Phase {
   const t = maintenant.getTime();
+  if (j.sousPlancherDepuis !== undefined && t >= ms(j.sousPlancherDepuis)) return 'sans_coucher';
   if (t >= ms(j.coucherApplique)) return 'nuit';
   if (t >= ms(j.ouverture)) return 'soiree';
   return 'journee';
 }
 
 /** Ce que l'interface peut proposer maintenant ; les règles restent celles du moteur (§3.4). */
-export function actionsPossibles(j: Journee, phase: Phase) {
+export function actionsPossibles(j: Journee, phase: Phase, nuit?: ConfigNuit) {
   const coucher = heureLocale(new Date(j.coucherApplique), j.fuseau);
   const ouverture = heureLocale(new Date(j.ouverture), j.fuseau);
+  // 02/12 : autant de reports que voulu jusqu'au verrou, une raison à chaque fois ; nuit commencée =
+  // plus de réouverture. 12/12 : sauf si `sommeil.nuit.apres_verrou` le prévoit (mode `verrou`).
+  const decaler = () => {
+    if (phase === 'journee') return { mode: 'raison' as const, motif: null };
+    if (phase === 'soiree') return { mode: 'decision_de_nuit' as const, motif: `soirée ouverte depuis ${ouverture}` };
+    if (phase === 'sans_coucher') return { mode: 'indisponible' as const, motif: 'plus de coucher cette nuit : « Je vais dormir » y met fin' };
+    if (nuit?.apresVerrou) {
+      return { mode: 'verrou' as const, motif: `verrou posé depuis ${coucher} : le coucher recule de ${nuit.apresVerrou.pasMaxMin} min au plus à la fois`, pas_max_min: nuit.apresVerrou.pasMaxMin };
+    }
+    return { mode: 'indisponible' as const, motif: `la nuit a commencé à ${coucher} : le verrou est posé, le coucher ne recule plus` };
+  };
+  // 12/12 : renoncer au coucher (mode « −6 h »), si la configuration le prévoit.
+  const renoncer = () => {
+    if (phase === 'sans_coucher') return { disponible: false, motif: 'déjà en cours', en_cours: true };
+    if (phase === 'journee') return { disponible: false, motif: `à partir de l'ouverture de la soirée, ${ouverture}`, en_cours: false };
+    return { disponible: true, motif: null, en_cours: false };
+  };
   return {
     je_vais_dormir:
       phase === 'nuit'
         ? { disponible: false, motif: `la nuit a déjà commencé à ${coucher}` }
         : { disponible: true, motif: null },
-    // 02/12 : autant de reports que voulu jusqu'au verrou, une raison à chaque fois ; nuit commencée = plus de réouverture.
-    decaler_coucher:
-      phase === 'journee'
-        ? { mode: 'raison' as const, motif: null }
-        : phase === 'nuit'
-          ? { mode: 'indisponible' as const, motif: `la nuit a commencé à ${coucher} : le verrou est posé, le coucher ne recule plus` }
-          : { mode: 'decision_de_nuit' as const, motif: `soirée ouverte depuis ${ouverture}` },
+    decaler_coucher: decaler(),
+    ...(nuit?.sousPlancher ? { sous_plancher: renoncer() } : {}),
   };
 }
 
@@ -405,7 +421,7 @@ export function reportsCoucherSemaine(moteur: Moteur, contexte: Contexte, jour: 
     fin: ajouterJours(lundi, 5),
     nombre: reports.length,
     alerte: reports.length > REPORTS_COUCHER_ALERTE,
-    reports: reports.map((r) => ({ nuit: r.nuit, le: r.le, avant: r.avant, apres: r.apres, raison: r.raison })),
+    reports: reports.map((r) => ({ nuit: r.nuit, le: r.le, avant: r.avant, apres: r.apres, raison: r.raison, ...(r.sansCoucher ? { sans_coucher: true } : {}) })),
   };
 }
 
@@ -462,7 +478,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     config_version: version,
     journee: vueJournee(journee),
     phase,
-    actions: actionsPossibles(journee, phase),
+    actions: actionsPossibles(journee, phase, contexte.config.sommeil.nuit),
     reports_coucher_semaine: reportsCoucherSemaine(deps.moteur, contexte, journee.date),
     arrets_semaine: arrets,
     soiree: vueSoiree(deps.moteur, contexte, journee),
