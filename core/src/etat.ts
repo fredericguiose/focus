@@ -28,7 +28,7 @@ export function modesCandidats(config: Config, journee: Journee, appareil: strin
 }
 
 function environnement(contexte: Contexte, journee: Journee, instant: number, parametres: Record<string, string>): Environnement {
-  return { config: contexte.config, faits: contexte.faits, journee, instant, parametres };
+  return { config: contexte.config, faits: contexte.faits, mesures: contexte.mesuresDuJour, journee, instant, parametres };
 }
 
 function choisirMode(contexte: Contexte, journee: Journee, appareil: string, instant: number): { mode: string; raison: string } {

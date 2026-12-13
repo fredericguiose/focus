@@ -1,5 +1,5 @@
 // Lecture de ce dont le moteur a besoin : config active, faits Todoist en cache, exceptions.
-import type { Config, Contexte, DateLocale, Exception, FaitsTodoist, Report, Tache } from '../../core/src/types';
+import type { Config, Contexte, DateLocale, Exception, FaitsTodoist, Mesure, Report, Tache } from '../../core/src/types';
 import { sommeilDuJour } from '../../core/src/journee';
 import { configAbsente } from './erreurs';
 import { type JourneeDeVeille, leversMesures, type LigneSommeil, requeteSommeil, versSommeilMesure } from './sommeil';
@@ -110,7 +110,7 @@ interface LigneException {
 /** Charge config, faits et exceptions en un seul aller-retour vers D1. */
 export async function chargerContexte(db: D1Database, utilisateur: string, maintenant: Date): Promise<ContexteCharge> {
   const aujourdhuiUtc: DateLocale = versInstant(maintenant).slice(0, 10);
-  const [configs, cache, photos, exceptions, sommeil] = await db.batch([
+  const [configs, cache, photos, exceptions, sommeil, preuves] = await db.batch([
     db
       .prepare(
         `SELECT commit_id, json_normalise FROM config_versions
@@ -134,6 +134,11 @@ export async function chargerContexte(db: D1Database, utilisateur: string, maint
       )
       .bind(utilisateur, ajouterJours(aujourdhuiUtc, -JOURS_EXCEPTIONS)),
     requeteSommeil(db, utilisateur, `${ajouterJours(aujourdhuiUtc, -JOURS_LEVERS_MESURES - 2)}T00:00:00Z`),
+    // 13/12 : preuves récentes des engagements (condition `engagement_fait`) : depuis la veille en
+    // UTC, de quoi couvrir la journée locale en cours quel que soit le fuseau.
+    db
+      .prepare(`SELECT type, debut, fin, details FROM mesures WHERE utilisateur = ? AND type IN ('seance', 'coche') AND debut >= ? ORDER BY debut`)
+      .bind(utilisateur, `${ajouterJours(aujourdhuiUtc, -1)}T00:00:00Z`),
   ]);
 
   const config = (configs!.results as { commit_id: string; json_normalise: string }[])[0];
@@ -162,9 +167,24 @@ export async function chargerContexte(db: D1Database, utilisateur: string, maint
     faits,
     exceptions: (exceptions!.results as LigneException[]).map(versException),
   };
+  const lignesPreuves = preuves!.results as { type: 'seance' | 'coche'; debut: string; fin: string | null; details: string | null }[];
+  if (lignesPreuves.length > 0) contexte.mesuresDuJour = lignesPreuves.map(versMesure);
   const sessions = (sommeil!.results as LigneSommeil[]).map(versSommeilMesure);
   if (sessions.length > 0) contexte.leversMesures = mesurerLevers(contexte, sessions, aujourdhuiUtc);
   return { version: config.commit_id, contexte };
+}
+
+/** Une ligne de `mesures` (séance ou coche) telle que le moteur la juge : une coche garde ses étiquettes. */
+export function versMesure(l: { type: 'seance' | 'coche'; debut: string; fin: string | null; details: string | null }): Mesure {
+  if (l.type === 'seance') return { type: l.type, debut: l.debut, fin: l.fin };
+  let etiquettes: string[] = [];
+  try {
+    const d = JSON.parse(l.details ?? '{}') as { etiquettes?: unknown };
+    if (Array.isArray(d.etiquettes)) etiquettes = d.etiquettes.filter((x): x is string => typeof x === 'string');
+  } catch {
+    // Détails illisibles : la coche ne vérifie rien.
+  }
+  return { type: l.type, debut: l.debut, fin: l.fin, etiquettes };
 }
 
 /**

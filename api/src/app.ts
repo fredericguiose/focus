@@ -3,7 +3,7 @@ import { moisDesEngagements } from './engagements';
 import { choisirIcone, enregistrerGroupes, groupesApps } from './preferences';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { gardeAcces, horsHoteApi } from './acces';
-import { actualiser } from './actualiser';
+import { actualiser, synchroniserSource } from './actualiser';
 import { aiguillage } from './aiguillage';
 import { TOUS, exigerJeton } from './auth';
 import { invaliderTout } from './cache';
@@ -69,6 +69,12 @@ export function creerApp(deps: Dependances) {
   );
 
   app.get('/v1/statut', ...interfaceSeule, async (c) => c.json(await statut(deps, c.env.DB, c.get('jeton'))));
+
+  // 13/12 : le même bouton relit aussi Hevy, Xiaomi et l'agenda, une source par requête.
+  app.post('/v1/synchroniser/:source', ...interfaceSeule, async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await synchroniserSource(c.env, deps, c.get('jeton'), c.req.param('source')));
+  });
 
   // Bouton « actualiser » : synchro Todoist forcée (au plus une toutes les 15 s), cache effacé, statut frais.
   app.post('/v1/actualiser', ...interfaceSeule, async (c) => {

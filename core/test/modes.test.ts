@@ -19,6 +19,25 @@ const DOMAINES_NUIT = [
 ];
 
 describe('choix du mode', () => {
+  it('13/12 — engagement_fait : un mode s’ouvre une fois la séance du jour faite (preuve de l’engagement)', () => {
+    // « Sport » est prouvé par une séance. Un mode RECOMPENSE, listé avant WORK, s'ouvre quand elle est faite.
+    const yaml = remplacer(EXEMPLE, '\n  WORK:\n', '\n  RECOMPENSE:\n    quand: { engagement_fait: sport }\n    effets: {}\n  WORK:\n').replaceAll(
+      'modes: [NIGHT_LOCK, MORNING_LOCK, EVENING_FREE, WORK]',
+      'modes: [NIGHT_LOCK, MORNING_LOCK, EVENING_FREE, RECOMPENSE, WORK]',
+    );
+    const config = lireConfig(yaml);
+    const base = { config, faits: faits({ taches: [planningFait] }) };
+    const mode = (mesuresDuJour?: { type: 'seance'; debut: string; fin: null }[]) => etat({ ...contexte('2026-11-02T09:00:00Z', base), ...(mesuresDuJour ? { mesuresDuJour } : {}) }, 'pc_linux').mode;
+    expect(mode()).toBe('WORK');
+    expect(mode([])).toBe('WORK');
+    // Une séance de la veille ne compte pas ; celle de ce matin, si.
+    expect(mode([{ type: 'seance', debut: '2026-11-01T06:00:00Z', fin: null }])).toBe('WORK');
+    expect(mode([{ type: 'seance', debut: '2026-11-02T05:10:00Z', fin: null }])).toBe('RECOMPENSE');
+    // Refusés : un engagement inconnu, ou sans preuve (rien ne pourrait dire qu'il est fait).
+    expect(() => lireConfig(remplacer(yaml, 'engagement_fait: sport', 'engagement_fait: sprot'))).toThrow(/engagement_fait : engagement inconnu « sprot »/);
+    expect(() => lireConfig(remplacer(yaml, 'engagement_fait: sport', 'engagement_fait: travail'))).toThrow(/« travail » n'a pas de preuve/);
+  });
+
   it('13/12 — engagement_du : retirer l’engagement de planning pour la journée lève le verrou du matin, sans cocher', () => {
     // Un engagement « planning » prouvé par l'étiquette du planning, dû le lundi ; le verrou ne tient que s'il est dû.
     const yaml = remplacer(

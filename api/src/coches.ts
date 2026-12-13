@@ -3,7 +3,7 @@
 // hevy.ts pour les séances : l'adaptateur remplit `mesures`, le moteur ne connaît que la règle.
 
 import type { Mesure, SuiviDesMesures } from '../../core/src/types';
-import { CLES_CACHE, lireCaches } from './contexte';
+import { CLES_CACHE, lireCaches, versMesure } from './contexte';
 import type { Coche } from './todoist';
 import { versInstant } from './temps';
 
@@ -37,17 +37,7 @@ export async function lireMesuresDesEngagements(db: D1Database, utilisateur: str
     .prepare(`SELECT type, debut, fin, details FROM mesures WHERE utilisateur = ? AND type IN ('seance', 'coche') AND debut >= ? ORDER BY debut`)
     .bind(utilisateur, depuis)
     .all<{ type: 'seance' | 'coche'; debut: string; fin: string | null; details: string | null }>();
-  return results.map((l) => {
-    if (l.type === 'seance') return { type: l.type, debut: l.debut, fin: l.fin };
-    let etiquettes: string[] = [];
-    try {
-      const d = JSON.parse(l.details ?? '{}') as { etiquettes?: unknown };
-      if (Array.isArray(d.etiquettes)) etiquettes = d.etiquettes.filter((x): x is string => typeof x === 'string');
-    } catch {
-      // Détails illisibles : la coche ne vérifie rien.
-    }
-    return { type: l.type, debut: l.debut, fin: l.fin, etiquettes };
-  });
+  return results.map(versMesure);
 }
 
 /**

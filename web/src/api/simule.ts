@@ -1894,6 +1894,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         return { revoque: true };
       }),
     // Rien à synchroniser en démonstration : le statut relu (late binding, comme le remplacerait un test).
+    synchroniser: (source) => servir(() => ({ source, fait: true })),
     actualiser: () => api.statut(),
   };
   return api;

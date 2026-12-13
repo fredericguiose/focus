@@ -34,7 +34,7 @@ const RE_PROGRAMME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 /** Longueur maximale d'une raison exigée par la nuit (12/12). */
 export const RAISON_NUIT_MAX = 1000;
 const CONDITIONS_SIMPLES = ['toujours', 'planning_fait', 'recap_fait', 'prioritaires_faites', 'aucun_retard', 'sous_plancher'] as const;
-const CONDITIONS_COMPOSEES = ['heure', 'nombre_de_taches', 'engagement_du', 'tous', 'un_parmi', 'pas'];
+const CONDITIONS_COMPOSEES = ['heure', 'nombre_de_taches', 'engagement_du', 'engagement_fait', 'tous', 'un_parmi', 'pas'];
 
 // ─── Champs élémentaires ──────────────────────────────────────────────────────
 
@@ -194,12 +194,13 @@ function lireCondition(v: unknown, chemin: Chemin, signaler: Signaler): Conditio
       if (enfants.some((c) => c === undefined)) return undefined;
       return cle === 'tous' ? { tous: enfants as Condition[] } : { unParmi: enfants as Condition[] };
     }
-    case 'engagement_du': {
+    case 'engagement_du':
+    case 'engagement_fait': {
       if (typeof valeur !== 'string' || valeur.trim() === '') {
-        signaler(ici, "engagement_du : nom d'un engagement attendu (ex. engagement_du: planning)");
+        signaler(ici, `${cle} : nom d'un engagement attendu (ex. ${cle}: planning)`);
         return undefined;
       }
-      return { engagementDu: valeur };
+      return cle === 'engagement_du' ? { engagementDu: valeur } : { engagementFait: valeur };
     }
     case 'pas': {
       const enfant = lireCondition(valeur, ici, signaler);
@@ -589,10 +590,11 @@ function verifierIdentifiants(c: Config, signaler: Signaler): void {
   if (c.groupes.tout) signaler(['groupes', 'tout'], '« tout » est réservé (toutes les apps du catalogue)');
 }
 
-/** Engagements cités par `engagement_du` dans la condition et ses branches. */
-function engagementsCites(q: Condition): string[] {
+/** Engagements cités par `engagement_du` ou `engagement_fait` dans la condition et ses branches (`fait` : sa preuve est lue). */
+function engagementsCites(q: Condition): { nom: string; fait: boolean }[] {
   if (typeof q !== 'object') return [];
-  if ('engagementDu' in q) return [q.engagementDu];
+  if ('engagementDu' in q) return [{ nom: q.engagementDu, fait: false }];
+  if ('engagementFait' in q) return [{ nom: q.engagementFait, fait: true }];
   if ('tous' in q) return q.tous.flatMap(engagementsCites);
   if ('unParmi' in q) return q.unParmi.flatMap(engagementsCites);
   return 'pas' in q ? engagementsCites(q.pas) : [];
@@ -611,8 +613,11 @@ function verifierSommeil(c: Config, signaler: Signaler): void {
   const s = c.sommeil;
   // 13/12 : un engagement cité par `engagement_du` doit exister, sinon la condition serait toujours fausse.
   for (const [nom, mode] of Object.entries(c.modes)) {
-    for (const id of engagementsCites(mode.quand)) {
-      if (!c.engagements[id]) signaler(['modes', nom, 'quand'], inconnu('engagement_du : engagement inconnu', id, Object.keys(c.engagements)));
+    for (const { nom: id, fait } of engagementsCites(mode.quand)) {
+      const cle = fait ? 'engagement_fait' : 'engagement_du';
+      if (!c.engagements[id]) signaler(['modes', nom, 'quand'], inconnu(`${cle} : engagement inconnu`, id, Object.keys(c.engagements)));
+      // Sans preuve déclarée, rien ne peut dire qu'il est fait : la condition serait toujours fausse.
+      else if (fait && !c.engagements[id].verification) signaler(['modes', nom, 'quand'], `engagement_fait : « ${id} » n'a pas de preuve (verification), rien ne peut dire qu'il est fait`);
     }
   }
   if (s.cibleMin <= 0) signaler(['sommeil', 'cible'], 'la cible doit être positive');

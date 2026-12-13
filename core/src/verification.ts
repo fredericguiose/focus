@@ -2,6 +2,7 @@
 // un engagement déclare un type de mesure, une mesure de ce type le jour même le rend « fait ».
 
 import type { Contexte, DateLocale, DemandeException, EngagementVerifie, Exception, Mesure, StatutEngagement, SuiviDesMesures } from './types';
+import { prouve } from './preuve';
 import { concerne, engagementEffectif, engagementsDuJour, exceptionsTriees, routineDuJour } from './journee';
 import { ajouterJours, dateLocale, instantLocal, jourSemaine, lireInstant } from './temps';
 
@@ -80,12 +81,7 @@ export function verifierEngagements(contexte: Contexte, mesures: Mesure[], du: D
       const verification = config.engagements[id]?.verification ?? present?.verification ?? repetes.get(id)?.verification;
       if (!verification) continue;
       const { mesure: type, etiquette } = verification;
-      const fait = mesures.some(
-        (m) =>
-          m.type === type &&
-          (etiquette === undefined || (m.etiquettes ?? []).includes(etiquette)) &&
-          dateLocale(lireInstant(m.debut), routine.fuseau) === date,
-      );
+      const fait = prouve(verification, mesures, date, routine.fuseau);
       // Déplacé à un autre jour : il n'est plus dû ici (une mesure le jour même compte quand même).
       if (retraits.get(id) && !fait) continue;
       // L'engagement du jour fait foi (un facultatif déplacé le reste) ; retiré, c'est la configuration ou sa répétition.

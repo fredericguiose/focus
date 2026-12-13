@@ -1,6 +1,7 @@
 // Évaluation des conditions (docs/conception.md §2.6), avec une explication lisible.
 
-import type { Condition, Config, DateLocale, FaitsTodoist, FiltreTaches, Journee, Prorata, Tache } from './types';
+import type { Condition, Config, DateLocale, FaitsTodoist, FiltreTaches, Journee, Mesure, Prorata, Tache } from './types';
+import { prouve } from './preuve';
 import { resoudreExpression, type Repere } from './expressions';
 import { ajouterJours, lireInstant, local, MINUTE } from './temps';
 
@@ -8,6 +9,8 @@ export interface Environnement {
   config: Config;
   faits: FaitsTodoist;
   journee: Journee;
+  /** Preuves récentes des engagements (condition `engagement_fait`). */
+  mesures?: Mesure[] | undefined;
   instant: number;
   /** Paramètres du mode évalué, couches déjà appliquées. */
   parametres: Record<string, string>;
@@ -242,6 +245,12 @@ export function juger(condition: Condition, env: Environnement): Jugement {
     return depuis !== undefined && env.instant >= lireInstant(depuis)
       ? { vrai: true, pourquoi: 'plus de coucher cette nuit (mode sous le plancher)' }
       : { vrai: false, pourquoi: 'coucher maintenu' };
+  }
+  if ('engagementFait' in condition) {
+    const nom = condition.engagementFait;
+    const preuve = config.engagements[nom]?.verification;
+    const fait = preuve !== undefined && prouve(preuve, env.mesures ?? [], jour, env.journee.fuseau);
+    return fait ? { vrai: true, pourquoi: `${nom} fait aujourd'hui` } : { vrai: false, pourquoi: `${nom} pas encore fait` };
   }
   if ('engagementDu' in condition) {
     const nom = condition.engagementDu;

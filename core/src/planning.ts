@@ -20,7 +20,7 @@ function journeesCouvrant(contexte: Contexte, fin: number): Journee[] {
 function pointsDeRupture(contexte: Contexte, journee: Journee, appareil: string): number[] {
   const points = [journee.lever, journee.leverSuivant, journee.coucherApplique, journee.ouverture].map(lireInstant);
   for (const c of modesCandidats(contexte.config, journee, appareil)) {
-    const env = { config: contexte.config, faits: contexte.faits, journee, instant: 0, parametres: c.parametres };
+    const env = { config: contexte.config, faits: contexte.faits, mesures: contexte.mesuresDuJour, journee, instant: 0, parametres: c.parametres };
     for (const condition of c.conditions) points.push(...instantsDeBascule(condition, env));
   }
   return points;

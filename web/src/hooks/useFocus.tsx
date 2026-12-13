@@ -64,6 +64,11 @@ export function FournisseurFocus({
       await rafraichir();
       throw versErreurFocus(e);
     }
+    // 13/12 : le bouton relit aussi les mesures (séances, sommeil, agenda), une requête par source
+    // pour que chacune ait son budget de calcul côté serveur. Le statut est relu si l'une a abouti ;
+    // une source qui ne répond pas ne gêne pas les autres ni l'écran.
+    const relues = await Promise.allSettled((['hevy', 'xiaomi', 'agenda'] as const).map((s) => api.synchroniser(s)));
+    if (relues.some((r) => r.status === 'fulfilled' && r.value.fait)) await rafraichir();
   }, [api, rafraichir]);
 
   useEffect(() => {

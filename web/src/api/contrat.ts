@@ -43,7 +43,7 @@ export interface AppBloquee {
 }
 
 /** Type d'une condition de mode (conception §2.6), tel que l'API le résume pour l'affichage. */
-export type TypeCondition = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher' | 'engagement_du';
+export type TypeCondition = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher' | 'engagement_du' | 'engagement_fait';
 
 export interface ConditionParcours {
   type: TypeCondition;
@@ -715,6 +715,11 @@ export interface ApiFocus {
   statut(): Promise<ReponseStatut>;
   /** POST /v1/actualiser : synchro Todoist forcée côté serveur, cache effacé, statut frais. */
   actualiser(): Promise<ReponseStatut>;
+  /**
+   * POST /v1/synchroniser/:source : relit tout de suite une source de mesures (séances Hevy, sommeil
+   * Xiaomi, bloc de l'agenda). `fait` faux si elle n'est pas configurée, vient d'être relue ou ne répond pas.
+   */
+  synchroniser(source: 'hevy' | 'xiaomi' | 'agenda'): Promise<{ source: string; fait: boolean; motif?: string }>;
   taches(): Promise<ReponseTaches>;
   /** Apps (id, nom) bloquées par le mode en vigueur : celles qu'une session peut débloquer. */
   appsBloquees(appareil: StatutAppareil): Promise<AppBloquee[]>;

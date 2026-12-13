@@ -96,6 +96,11 @@ export type Condition =
    * d'une tâche cochée sans l'avoir faite. YAML : `{ engagement_du: planning }`.
    */
   | { engagementDu: string }
+  /**
+   * 13/12 : cet engagement est fait aujourd'hui, selon sa preuve (`verification` : une séance, une
+   * tâche cochée). Pour un mode qui s'ouvre une fois la séance faite. YAML : `{ engagement_fait: salle }`.
+   */
+  | { engagementFait: string }
   | { nombreDeTaches: { filtre: FiltreTaches; auPlus: number } }
   | { tous: Condition[] }
   | { unParmi: Condition[] }
@@ -441,6 +446,11 @@ export interface Contexte {
    * a pour lever sa mesure ; elle borne aussi les levers prévus des jours suivants (§3.1).
    */
   leversMesures?: Record<DateLocale, Instant>;
+  /**
+   * 13/12 : preuves récentes des engagements (séances, coches), au moins depuis la veille. Lues par
+   * la condition `engagement_fait` ; absentes, elle est fausse.
+   */
+  mesuresDuJour?: Mesure[];
 }
 
 /** Le sommeil d'une journée : ce que `journee` en dit, sans ouverture de soirée ni prix du report. */
@@ -530,7 +540,7 @@ export interface Segment {
   actions: ActionsPc | ActionsIphone;
 }
 
-export type TypeConditionExpliquee = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher' | 'engagement_du';
+export type TypeConditionExpliquee = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher' | 'engagement_du' | 'engagement_fait';
 
 /** Une condition d'un mode, jugée à l'instant du contexte. Libellé lisible, sans identifiant. */
 export interface ConditionExpliquee {

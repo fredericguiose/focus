@@ -2,6 +2,7 @@
 // conditions jugées maintenant, et comment on sort du mode actuel. Contrairement au planning,
 // rien ici ne suppose les faits Todoist constants : ce qui dépend d'une action est dit tel quel.
 
+import { prouve } from './preuve';
 import type {
   Condition,
   ConditionExpliquee,
@@ -231,6 +232,25 @@ function feuille(condition: Condition, env: Environnement, nie: boolean): Feuill
       detail: `${pluriel(n, 'restante')} (en retard à minuit)`,
     }, nie);
   }
+  if (typeof condition === 'object' && 'engagementFait' in condition) {
+    // 13/12 : fait selon sa preuve (séance, tâche cochée) ; c'est une action à mener, comme une tâche.
+    const nom = condition.engagementFait;
+    const preuve = config.engagements[nom]?.verification;
+    const fait = preuve !== undefined && prouve(preuve, env.mesures ?? [], jour, env.journee.fuseau);
+    const Nom = nom.charAt(0).toUpperCase() + nom.slice(1);
+    return {
+      type: 'engagement_fait',
+      libelle: `${Nom} : fait aujourd’hui`,
+      vraie: fait !== nie,
+      detail: fait ? null : 'pas encore',
+      aPositif: null,
+      a: null,
+      finA: null,
+      nie,
+      present: `${nom} est fait`,
+      futur: `${nom} sera fait`,
+    };
+  }
   if (typeof condition === 'object' && 'engagementDu' in condition) {
     // 13/12 : ni une heure ni une tâche à cocher ; on en sort en retirant l'engagement, avec sa raison.
     const nom = condition.engagementDu;
@@ -322,7 +342,7 @@ function modesInternes(contexte: Contexte, appareil: string, journee: Journee, i
 
   return routine.modes.map((id) => {
     const mode = config.modes[id]!;
-    const env: Environnement = { config, faits: contexte.faits, journee, instant, parametres: parametresDuMode(config, routine, id, jour) };
+    const env: Environnement = { config, faits: contexte.faits, mesures: contexte.mesuresDuJour, journee, instant, parametres: parametresDuMode(config, routine, id, jour) };
     const enPlus = routine.jours[jour]?.conditionsEnPlus?.[id] ?? [];
     const q = mode.quand;
     let logique: ModeExplique['logique'];
@@ -437,7 +457,7 @@ export function sortie(contexte: Contexte, appareil: string): SortieMode {
   verifierAppareil(contexte.config, appareil);
   const journee = journeeCourante(contexte);
   const t = lireInstant(contexte.maintenant);
-  const env = { config: contexte.config, faits: contexte.faits, journee, instant: t, parametres: {} };
+  const env = { config: contexte.config, faits: contexte.faits, mesures: contexte.mesuresDuJour, journee, instant: t, parametres: {} };
   const modes = modesInternes(contexte, appareil, journee, t);
   const rang = modes.findIndex((m) => m.explique.actif);
 
