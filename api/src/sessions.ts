@@ -695,6 +695,9 @@ export async function fermerSession(deps: Dependances, db: D1Database, jeton: Je
 /** Jours d'historique qu'une lecture peut demander. */
 export const HISTORIQUE_JOURS_MAX = 60;
 
+/** L'app de Claude Code dans la configuration : même nom que son jeton d'appareil. */
+export const APP_CLAUDE_CODE = 'claude_code';
+
 /**
  * Historique des sessions par jour (12/12, spec des écrans §4), du plus récent au plus ancien :
  * la tâche, les apps par leur nom, l'heure d'ouverture et de fin, le motif de fin et la raison
@@ -710,6 +713,13 @@ export async function historiqueDesSessions(deps: Dependances, db: D1Database, j
   const depuis = ajouterJours(aujourdhui, -(jours - 1));
   const sessions = await chargerSessions(db, jeton.utilisateur, 's.ouverte_le >= ?', [versInstant(debutJourLocal(depuis, fuseau))]);
   const parJour = new Map<string, ReturnType<typeof ligne>[]>();
+  // 13/12 (« claude code ne doit pas se compter dans les sessions car de toute façon ça ouvre rien ») :
+  // une session qui n'a ouvert que Claude Code n'est pas de l'historique ; son temps se lit sur la
+  // carte Claude Code. Avec une autre app, elle y reste.
+  const seulementClaudeCode = (s: SessionChargee) => {
+    const apps = JSON.parse(s.session.apps) as string[];
+    return apps.length > 0 && apps.every((id) => id === APP_CLAUDE_CODE);
+  };
   function ligne(s: SessionChargee) {
     const fin = s.session.fermee_le ?? versInstant(maintenant);
     return {
@@ -725,7 +735,7 @@ export async function historiqueDesSessions(deps: Dependances, db: D1Database, j
       duree_min: Math.max(0, Math.round((Date.parse(fin) - Date.parse(s.session.ouverte_le)) / 60_000)),
     };
   }
-  for (const s of sessions) {
+  for (const s of sessions.filter((x) => !seulementClaudeCode(x))) {
     const jour = dateLocale(new Date(s.session.ouverte_le), fuseau);
     parJour.set(jour, [...(parJour.get(jour) ?? []), ligne(s)]);
   }

@@ -84,12 +84,6 @@ export interface Appareil {
 export type Condition =
   | 'toujours'
   | 'planning_fait'
-  /**
-   * 13/12 : l'engagement de planning (celui que prouve `todoist.etiquette_planning`) est dû
-   * aujourd'hui. Faux quand il a été retiré pour la journée, avec sa raison : c'est la sortie
-   * honnête du verrou du matin, à la place d'une tâche cochée sans avoir planifié.
-   */
-  | 'planning_du'
   | 'recap_fait'
   | 'prioritaires_faites'
   | 'aucun_retard'

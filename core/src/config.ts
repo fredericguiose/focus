@@ -33,7 +33,7 @@ const RE_BUNDLE = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 const RE_PROGRAMME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 /** Longueur maximale d'une raison exigée par la nuit (12/12). */
 export const RAISON_NUIT_MAX = 1000;
-const CONDITIONS_SIMPLES = ['toujours', 'planning_fait', 'planning_du', 'recap_fait', 'prioritaires_faites', 'aucun_retard', 'sous_plancher'] as const;
+const CONDITIONS_SIMPLES = ['toujours', 'planning_fait', 'recap_fait', 'prioritaires_faites', 'aucun_retard', 'sous_plancher'] as const;
 const CONDITIONS_COMPOSEES = ['heure', 'nombre_de_taches', 'engagement_du', 'tous', 'un_parmi', 'pas'];
 
 // ─── Champs élémentaires ──────────────────────────────────────────────────────

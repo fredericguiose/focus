@@ -39,6 +39,12 @@ describe('historique des sessions', () => {
       total_min: 20,
       sessions: [{ tache: { id: '1', nom: 'DM de maths' }, apps: [{ id: 'chatgpt', nom: 'ChatGPT' }], ouverte_le: MARDI.matin, motif_fin: 'fermee', raison: 'Relire la correction du DM avec ChatGPT.', duree_min: 20 }],
     });
+    // 13/12 : une session qui n'a ouvert que Claude Code n'y figure pas ; avec une autre app, si.
+    await poserTaches([tache({ id: '4', contenu: 'Exposé', echeance: '2026-11-04' }), tache({ id: '5', contenu: 'Dev', echeance: '2026-11-04' }), tache({ id: '6', contenu: 'Mixte', echeance: '2026-11-04' })], '2026-11-04T00:00:00Z');
+    expect((await api.post('/v1/sessions', web, { appareil: 'pc_linux', tache_id: '5', apps: ['claude_code'] })).statut).toBe(201);
+    expect((await api.post('/v1/sessions', web, { appareil: 'pc_linux', tache_id: '6', apps: ['claude_code', 'chatgpt'] })).statut).toBe(201);
+    const apres = (await api.get('/v1/sessions/historique', web)).corps;
+    expect(apres.jours[0].sessions.map((s: { tache: { nom: string } }) => s.tache.nom).sort()).toEqual(['Exposé', 'Mixte']);
     // Un seul jour demandé : celui d'aujourd'hui.
     const unJour = (await api.get('/v1/sessions/historique?jours=1', web)).corps;
     expect(unJour).toMatchObject({ depuis: '2026-11-04' });

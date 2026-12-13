@@ -19,7 +19,6 @@ import {
   avancement,
   bornes,
   juger,
-  planningDu,
   planningRestant,
   prioritairesRestantes,
   recapRestant,
@@ -232,10 +231,10 @@ function feuille(condition: Condition, env: Environnement, nie: boolean): Feuill
       detail: `${pluriel(n, 'restante')} (en retard à minuit)`,
     }, nie);
   }
-  if (condition === 'planning_du' || (typeof condition === 'object' && 'engagementDu' in condition)) {
+  if (typeof condition === 'object' && 'engagementDu' in condition) {
     // 13/12 : ni une heure ni une tâche à cocher ; on en sort en retirant l'engagement, avec sa raison.
-    const nom = condition === 'planning_du' ? 'planning' : condition.engagementDu;
-    const vraie = condition === 'planning_du' ? planningDu(config, env.journee.engagements) : env.journee.engagements.includes(nom);
+    const nom = condition.engagementDu;
+    const vraie = env.journee.engagements.includes(nom);
     const Nom = nom.charAt(0).toUpperCase() + nom.slice(1);
     return {
       type: 'engagement_du',

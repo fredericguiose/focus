@@ -206,7 +206,7 @@ describe('validerConfig — références inconnues', () => {
 
   it('condition inconnue', () => {
     expect(erreurs(remplacer(EXEMPLE, '[aucun_retard]', '[aucun_retards]'))).toEqual([
-      'routines.semaine.jours.dim.conditions_en_plus.EVENING_FREE[0] : condition inconnue « aucun_retards » (vouliez-vous dire « aucun_retard » ?) ; attendu : toujours, planning_fait, planning_du, recap_fait, prioritaires_faites, aucun_retard, sous_plancher, heure, nombre_de_taches, engagement_du, tous, un_parmi, pas',
+      'routines.semaine.jours.dim.conditions_en_plus.EVENING_FREE[0] : condition inconnue « aucun_retards » (vouliez-vous dire « aucun_retard » ?) ; attendu : toujours, planning_fait, recap_fait, prioritaires_faites, aucun_retard, sous_plancher, heure, nombre_de_taches, engagement_du, tous, un_parmi, pas',
     ]);
     expect(erreurs(remplacer(EXEMPLE, 'quand: { pas: planning_fait }', 'quand: { pas: planing_fait }'))[0]).toMatch(
       /^modes\.MORNING_LOCK\.quand\.pas : condition inconnue « planing_fait » \(vouliez-vous dire « planning_fait » \?\)/,

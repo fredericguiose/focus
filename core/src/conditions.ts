@@ -24,18 +24,6 @@ function aFaire(t: Tache): boolean {
   return !t.terminee;
 }
 
-/**
- * 13/12 : le planning est-il dû ce jour-là ? Vrai tant que la journée garde un engagement prouvé
- * par l'étiquette du planning ; faux s'il a été retiré (ou si la routine du jour ne le prévoit
- * pas). Sans engagement de planning dans la configuration, rien ne peut être retiré : toujours dû.
- */
-export function planningDu(config: Config, engagementsDuJour: string[]): boolean {
-  const ids = Object.entries(config.engagements)
-    .filter(([, e]) => e.verification?.etiquette === config.todoist.etiquettePlanning)
-    .map(([id]) => id);
-  return ids.length === 0 || ids.some((id) => engagementsDuJour.includes(id));
-}
-
 export function planningRestant(config: Config, faits: FaitsTodoist, jour: DateLocale): Tache[] {
   const etiquette = config.todoist.etiquettePlanning;
   return faits.taches.filter((t) => aFaire(t) && t.etiquettes.includes(etiquette) && t.echeance !== null && t.echeance <= jour);
@@ -239,9 +227,6 @@ export function juger(condition: Condition, env: Environnement): Jugement {
   const { config, faits } = env;
   if (condition === 'toujours') return { vrai: true, pourquoi: 'par défaut' };
   if (condition === 'planning_fait') return compte(planningRestant(config, faits, jour).length, 'planning fait', 'planning à faire');
-  if (condition === 'planning_du') {
-    return planningDu(config, env.journee.engagements) ? { vrai: true, pourquoi: 'planning dû aujourd\'hui' } : { vrai: false, pourquoi: 'planning retiré pour aujourd\'hui' };
-  }
   if (condition === 'recap_fait') return compte(recapRestant(config, faits, jour).length, 'récap fait', 'récaps en retard');
   if (condition === 'prioritaires_faites') {
     return compte(
