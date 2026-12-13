@@ -19,6 +19,7 @@ import {
   avancement,
   bornes,
   juger,
+  planningDu,
   planningRestant,
   prioritairesRestantes,
   recapRestant,
@@ -231,6 +232,22 @@ function feuille(condition: Condition, env: Environnement, nie: boolean): Feuill
       detail: `${pluriel(n, 'restante')} (en retard à minuit)`,
     }, nie);
   }
+  if (condition === 'planning_du') {
+    // 13/12 : ni une heure ni une tâche à cocher ; on en sort en retirant l'engagement, avec sa raison.
+    const vraie = planningDu(config, env.journee.engagements);
+    return {
+      type: 'planning_du',
+      libelle: 'Planning dû aujourd’hui',
+      vraie: vraie !== nie,
+      detail: vraie ? null : 'retiré pour aujourd’hui',
+      aPositif: null,
+      a: null,
+      finA: null,
+      nie,
+      present: 'le planning est dû aujourd’hui',
+      futur: 'le planning sera retiré pour aujourd’hui',
+    };
+  }
   if (condition === 'sous_plancher') {
     // 12/12 : ni une heure ni une tâche. On y entre par une décision payée, on en sort par
     // « Je vais dormir » : `chemin` ne le propose jamais comme une issue.
@@ -368,7 +385,7 @@ function chemin(fausses: Feuille[], t: number): Chemin | null {
     if (f.type === 'heure') {
       if (f.a === null || f.a <= t) return null;
       heure = Math.max(heure ?? f.a, f.a);
-    } else if (f.type === 'toujours' || f.type === 'sous_plancher' || f.nie) {
+    } else if (f.type === 'toujours' || f.type === 'sous_plancher' || f.type === 'planning_du' || f.nie) {
       return null;
     } else {
       actions.push(f);

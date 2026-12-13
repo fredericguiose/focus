@@ -19,6 +19,27 @@ const DOMAINES_NUIT = [
 ];
 
 describe('choix du mode', () => {
+  it('13/12 — planning dû : retirer l’engagement de planning pour la journée lève le verrou du matin, sans cocher', () => {
+    // Un engagement « planning » prouvé par l'étiquette du planning, dû le lundi ; le verrou ne tient que s'il est dû.
+    const yaml = remplacer(
+      remplacer(
+        remplacer(EXEMPLE, '\nengagements:\n', '\nengagements:\n  planning: { verification: { mesure: coche, etiquette: planning } }\n'),
+        'lun: { engagements: [sport, travail] }',
+        'lun: { engagements: [sport, travail, planning] }',
+      ),
+      'quand: { pas: planning_fait }',
+      'quand: { tous: [ planning_du, { pas: planning_fait } ] }',
+    );
+    const config = lireConfig(yaml);
+    const taches = faits({ taches: [planningAFaire] });
+    expect(etat(contexte('2026-11-02T09:00:00Z', { config, faits: taches }), 'pc_linux').mode).toBe('MORNING_LOCK');
+    const retrait = { id: 'e1', demande: { type: 'retire' as const, date: '2026-11-02', engagement: 'planning' }, creeeLe: '2026-11-02T08:30:00Z', raison: 'Appel client ce matin.', pendantNuit: false };
+    const libre = etat(contexte('2026-11-02T09:00:00Z', { config, faits: taches, exceptions: [retrait] }), 'pc_linux');
+    expect(libre.mode).toBe('WORK');
+    // Le mardi, la routine ne prévoit pas de planning : pas de verrou non plus.
+    expect(etat(contexte('2026-11-03T09:00:00Z', { config, faits: faits({ taches: [{ ...planningAFaire, echeance: '2026-11-03' }] }) }), 'pc_linux').mode).toBe('WORK');
+  });
+
   it('matin, planning à faire : MORNING_LOCK sur les PC, absent pour l\'iPhone', () => {
     const ctx = contexte('2026-11-02T09:00:00Z', { faits: faits({ taches: [planningAFaire] }) });
     const pc = etat(ctx, 'pc_linux');

@@ -62,11 +62,18 @@ export async function lireSuiviDesMesures(db: D1Database, utilisateur: string): 
       .bind(utilisateur)
       .all<{ type: 'seance' | 'coche'; depuis: string | null }>(),
     lireCaches(db, utilisateur, [CLES_CACHE.synchroHevy, CLES_CACHE.synchroTodoist]),
-    // 13/12 : chaque étiquette a son propre début de suivi.
+    // 13/12 : chaque étiquette a son propre début de suivi : sa première coche, ou une ligne de
+    // correction qui le déclare (`details.suivi_depuis`) sans compter pour une coche. Elle sert quand
+    // les premiers jours suivis n'ont pas été tenus : sans elle, ils resteraient « non jugés ».
     db
       .prepare(
-        `SELECT j.value AS etiquette, MIN(m.debut) AS depuis FROM mesures m, json_each(m.details, '$.etiquettes') j
-         WHERE m.utilisateur = ? AND m.type = 'coche' AND json_valid(m.details) GROUP BY j.value`,
+        `SELECT etiquette, MIN(debut) AS depuis FROM (
+           SELECT j.value AS etiquette, m.debut FROM mesures m, json_each(m.details, '$.etiquettes') j
+            WHERE m.utilisateur = ?1 AND m.type = 'coche' AND json_valid(m.details)
+           UNION ALL
+           SELECT j.value AS etiquette, m.debut FROM mesures m, json_each(m.details, '$.suivi_depuis') j
+            WHERE m.utilisateur = ?1 AND m.type = 'coche' AND json_valid(m.details)
+         ) GROUP BY etiquette`,
       )
       .bind(utilisateur)
       .all<{ etiquette: string; depuis: string }>(),

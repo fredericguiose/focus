@@ -80,6 +80,26 @@ describe('engagement répété créé hors de la configuration (12/12)', () => {
     expect(lecture(novembre, '2026-11-05')?.etat).toBe('saute_non_declare');
   });
 
+  it('13/12 — chaque étiquette a son début de suivi ; une ligne de correction peut le déclarer sans valoir une coche', async () => {
+    await api.post('/v1/exceptions', web, LECTURE); // mardi et jeudi, dès le mardi 3
+    const inserer = (cle: string, debut: string, details: string) =>
+      env.DB.prepare(`INSERT INTO mesures (utilisateur, type, source, cle, debut, fin, valeur, details, recu_le) VALUES ('alice', 'coche', 'todoist', ?, ?, NULL, NULL, ?, ?)`).bind(cle, debut, details, debut).run();
+    // Une autre étiquette est suivie depuis le 2 ; « lecture » n'a sa première coche que le jeudi 5.
+    await inserer('a@1', '2026-11-02T08:00:00Z', '{"etiquettes":["maths"]}');
+    await inserer('b@1', '2026-11-05T16:00:00Z', '{"etiquettes":["lecture"]}');
+    horloge.regler('2026-11-06T10:00:00Z');
+    await env.DB.prepare(`INSERT INTO cache_todoist (utilisateur, cle, valeur, maj_le) VALUES ('alice', 'synchro_todoist', ?, ?)`)
+      .bind(JSON.stringify({ tentee_le: '2026-11-06T09:00:00Z', reussie_le: '2026-11-06T09:00:00Z', erreur: null }), '2026-11-06T09:00:00Z')
+      .run();
+    // Le mardi 3 est d'avant la première coche « lecture » : pas jugé, malgré la coche « maths » du 2.
+    expect(lecture(await mois(), '2026-11-03')?.etat).toBe('passe');
+    // Correction : le suivi de « lecture » commence le 3, sans coche ce jour-là : il est sauté.
+    await inserer('correction:lecture', '2026-11-02T23:00:00Z', '{"etiquettes":[],"suivi_depuis":["lecture"]}');
+    const novembre = await mois();
+    expect(lecture(novembre, '2026-11-03')?.etat).toBe('saute_non_declare');
+    expect(lecture(novembre, '2026-11-05')?.etat).toBe('fait');
+  });
+
   it('des semaines plus tard, la répétition vaut toujours (elle est relue quel que soit son âge)', async () => {
     await api.post('/v1/exceptions', web, LECTURE);
     horloge.regler('2026-12-08T10:00:00Z'); // mardi, 5 semaines après

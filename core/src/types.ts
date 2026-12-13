@@ -84,6 +84,12 @@ export interface Appareil {
 export type Condition =
   | 'toujours'
   | 'planning_fait'
+  /**
+   * 13/12 : l'engagement de planning (celui que prouve `todoist.etiquette_planning`) est dû
+   * aujourd'hui. Faux quand il a été retiré pour la journée, avec sa raison : c'est la sortie
+   * honnête du verrou du matin, à la place d'une tâche cochée sans avoir planifié.
+   */
+  | 'planning_du'
   | 'recap_fait'
   | 'prioritaires_faites'
   | 'aucun_retard'
@@ -294,11 +300,6 @@ export interface Verification {
   mesure: TypeMesure;
   /** Type `coche` : seule une tâche cochée qui porte cette étiquette compte. */
   etiquette?: string;
-  /**
-   * 13/12 (« si j'ai pas fait mon planning à midi […] ça annule l'engagement ») : heure locale
-   * limite. Une mesure qui commence à cette heure ou après ne compte plus pour ce jour-là.
-   */
-  avant?: HeureLocale;
 }
 
 export type DemandeException =
@@ -535,7 +536,7 @@ export interface Segment {
   actions: ActionsPc | ActionsIphone;
 }
 
-export type TypeConditionExpliquee = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher';
+export type TypeConditionExpliquee = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher' | 'planning_du';
 
 /** Une condition d'un mode, jugée à l'instant du contexte. Libellé lisible, sans identifiant. */
 export interface ConditionExpliquee {
