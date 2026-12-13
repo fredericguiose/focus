@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHEMIN_DONNEES,
+  CHEMIN_RESUMES,
   ErreurXiaomi,
   URL_CONNEXION,
   creerClientXiaomi,
@@ -48,8 +49,8 @@ const NUIT = {
 };
 
 /** Faux cloud Xiaomi : vérifie le chiffrement et la signature comme le ferait le serveur. */
-function fauxCloud(o: { passToken?: string; pages?: unknown[][]; codeDonnees?: number; statutDonnees?: number; nouveau?: string } = {}) {
-  const journal: { url: string; cookie: string | null; charges: Record<string, unknown>[]; connexions: number } = { url: '', cookie: null, charges: [], connexions: 0 };
+function fauxCloud(o: { passToken?: string; pages?: unknown[][]; resumes?: unknown[]; codeDonnees?: number; statutDonnees?: number; nouveau?: string } = {}) {
+  const journal: { url: string; urls: string[]; cookie: string | null; charges: Record<string, unknown>[]; connexions: number } = { url: '', urls: [], cookie: null, charges: [], connexions: 0 };
   const pages = o.pages ?? [[brut(NUIT)]];
   const f = async (url: string, init: RequestInit): Promise<Response> => {
     const entetes = new Headers(init.headers);
@@ -70,6 +71,7 @@ function fauxCloud(o: { passToken?: string; pages?: unknown[][]; codeDonnees?: n
       return new Response('ok', { headers: h });
     }
     journal.url = url;
+    journal.urls.push(url);
     journal.cookie = entetes.get('Cookie');
     if (o.statutDonnees) return new Response('', { status: o.statutDonnees });
     const form = new URLSearchParams(String(init.body));
@@ -87,7 +89,9 @@ function fauxCloud(o: { passToken?: string; pages?: unknown[][]; codeDonnees?: n
     const reponse =
       o.codeDonnees !== undefined
         ? { code: o.codeDonnees, message: 'session expired' }
-        : { code: 0, result: { data_list: pages[n - 1] ?? [], has_more: n < pages.length, next_key: n < pages.length ? `p${n}` : '' } };
+        : chemin === CHEMIN_RESUMES
+          ? { code: 0, result: { data_list: o.resumes ?? [], has_more: false } }
+          : { code: 0, result: { data_list: pages[n - 1] ?? [], has_more: n < pages.length, next_key: n < pages.length ? `p${n}` : '' } };
     return new Response(versBase64(rc4(signe, new TextEncoder().encode(JSON.stringify(reponse)))));
   };
   return { f, journal };
@@ -114,10 +118,29 @@ describe('client Xiaomi', () => {
     expect(() => hoteSante('de.evil.com/')).toThrow(ErreurXiaomi);
   });
 
+  it('données brutes vides : lit les nuits dans les résumés quotidiens', async () => {
+    const resume = { sid: 'default', time: 1793059200, value: JSON.stringify({ segment_details: [{ sid: 'bande', bedtime: 1793000000, wake_up_time: 1793021600 }] }) };
+    const faux = fauxCloud({ pages: [[]], resumes: [resume] });
+    const c = client(faux);
+    const sessions = await c.sessionsSommeil(DEBUT, FIN);
+    expect(faux.journal.url).toBe(`https://de.hlth.io.mi.com${CHEMIN_RESUMES}`);
+    expect(faux.journal.charges[1]).toEqual({ start_time: Date.parse('2026-10-28T00:00:00Z') / 1000, end_time: Date.parse('2026-11-02T00:00:00Z') / 1000, tag: 'daily_report', key: 'sleep' });
+    expect(sessions.map((s) => s.id)).toEqual(['bande_1793000000']);
+    expect(c.diagnostic!()).toMatchObject({ brutes: 0, resumes: 1, segments: 1 });
+  });
+
+  it('plage mêlée : la session brute est gardée, le résumé ajoute seulement les nuits qui manquent', async () => {
+    const resume = (bedtime: number) => ({ sid: 'default', time: bedtime, value: JSON.stringify({ segment_details: [{ bedtime, wake_up_time: bedtime + 21600 }] }) });
+    const faux = fauxCloud({ resumes: [resume(NUIT.bedtime), resume(1793090000)] });
+    const sessions = await client(faux).sessionsSommeil(DEBUT, FIN);
+    expect(sessions.map((s) => s.id)).toEqual(['bande_1793000000', 'default_1793090000']);
+  });
+
   it('se connecte, signe, chiffre et lit les sessions de la plage', async () => {
     const faux = fauxCloud();
     const sessions = await client(faux).sessionsSommeil(DEBUT, FIN);
-    expect(faux.journal.url).toBe(`https://de.hlth.io.mi.com${CHEMIN_DONNEES}`);
+    // Données brutes d'abord, résumés quotidiens ensuite.
+    expect(faux.journal.urls).toEqual([`https://de.hlth.io.mi.com${CHEMIN_DONNEES}`, `https://de.hlth.io.mi.com${CHEMIN_RESUMES}`]);
     expect(faux.journal.cookie).toBe('serviceToken=st; cUserId=cu');
     expect(faux.journal.charges[0]).toEqual({ start_time: DEBUT.getTime() / 1000, end_time: FIN.getTime() / 1000, key: 'sleep' });
     expect(sessions).toEqual([
@@ -155,7 +178,9 @@ describe('client Xiaomi', () => {
     const faux = fauxCloud({ pages: [[brut(NUIT, 'a')], [brut(NUIT, 'b')], [brut(NUIT, 'c')]] });
     const sessions = await client(faux).sessionsSommeil(DEBUT, FIN);
     expect(sessions.map((s) => s.id.split('_')[0])).toEqual(['a', 'b', 'c']);
-    expect(faux.journal.charges.map((c) => c.next_key)).toEqual([undefined, 'p1', 'p2']);
+    // Trois pages de données brutes, puis la lecture des résumés quotidiens.
+    expect(faux.journal.charges.map((c) => c.next_key)).toEqual([undefined, 'p1', 'p2', undefined]);
+    expect(faux.journal.charges[3]).toMatchObject({ tag: 'daily_report' });
   });
 
   it('une connexion par client ; passToken renvoyé par la connexion exposé', async () => {

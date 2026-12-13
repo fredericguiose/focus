@@ -9,6 +9,10 @@
 //     signature, pagination de get_fitness_data_by_time, champs d'une session de sommeil ;
 //   - github.com/LilZeeCN/mi-health-exporter, révision 1dc9274a90ccc83f02cbb3706aae2a4d55c8e90a
 //     (LICENSE MIT) : RC4-drop1024, nonce, champs sleep_*_duration des phases.
+//   - github.com/Jenwein/mifit, révision 0fe503ccefe41da928f343e3ad021c399304b5b7 (LICENSE MIT),
+//     notes/06-daily-report-day-semantics.md et notes/domain-catalog.md : résumés quotidiens
+//     (get_aggregated_fitness_data_by_time, tag daily_report), fenêtre « début exclu, fin incluse »
+//     sur des minuits UTC, champ segment_details du résumé de sommeil.
 // Aucun code de la version AGPL (à partir de 364a370d) n'est repris.
 
 export type CodeErreurXiaomi = 'jeton_xiaomi_expire' | 'xiaomi_indisponible' | 'xiaomi_reponse_invalide';
@@ -91,6 +95,12 @@ export interface ClientXiaomi {
   sessionsSommeil(debut: Date, fin: Date): Promise<SessionSommeil[]>;
   /** passToken renvoyé par la dernière connexion (Xiaomi peut le faire tourner) ; null s'il n'y en a pas. */
   passTokenRecu?(): string | null;
+  /**
+   * Diagnostic (12/12 : synchro « réussie » sans aucune nuit depuis le 26/11) : enregistrements
+   * bruts reçus depuis la création du client, et noms des champs du premier que Focus n'a pas su
+   * lire (aucune valeur, seulement les noms).
+   */
+  diagnostic?(): { brutes: number; illisibles: number; champs: string[]; reponse: string[]; resumes: number; segments: number };
 }
 
 export interface OptionsXiaomi extends IdentifiantsXiaomi {
@@ -107,6 +117,8 @@ export const DEMANDES_MAX_PAR_CLIENT = 16;
 
 export const URL_CONNEXION = 'https://account.xiaomi.com/pass/serviceLogin?_json=true&sid=miothealth';
 export const CHEMIN_DONNEES = '/app/v1/data/get_fitness_data_by_time';
+/** Résumés quotidiens : là où Mi Fitness range les nuits quand les données brutes n'en ont pas. */
+export const CHEMIN_RESUMES = '/app/v1/data/get_aggregated_fitness_data_by_time';
 const PREFIXE_CONNEXION = '&&&START&&&';
 /** Sans User-Agent (fetch des Workers), le compte refuse le passToken (code 70016). */
 const AGENT = 'focus-sommeil/1.0';
@@ -281,6 +293,53 @@ export function normaliserSommeil(e: EnregistrementXiaomi): SessionSommeil | nul
   };
 }
 
+/**
+ * Les sessions d'un résumé quotidien de sommeil : une par segment de `segment_details`, dont les
+ * champs sont ceux d'une session brute. La note du résumé vaut pour la journée : elle n'est
+ * reportée sur la session que s'il n'y a qu'un segment.
+ */
+export function sessionsDuResume(e: EnregistrementXiaomi): SessionSommeil[] {
+  let v: Record<string, unknown>;
+  try {
+    v = typeof e.value === 'string' ? (JSON.parse(e.value) as Record<string, unknown>) : (e.value ?? {});
+  } catch {
+    return [];
+  }
+  const segments = Array.isArray(v.segment_details) ? (v.segment_details as Record<string, unknown>[]) : [];
+  const sessions: SessionSommeil[] = [];
+  for (const segment of segments) {
+    if (segment === null || typeof segment !== 'object') continue;
+    const debut = entier(segment.bedtime) ?? entier(segment.device_bedtime) ?? entier(segment.bed_timestamp);
+    if (debut === null) continue;
+    const valeur = segments.length === 1 && segment.sleep_score === undefined ? { ...segment, sleep_score: v.sleep_score } : segment;
+    const sid = typeof segment.sid === 'string' || typeof segment.sid === 'number' ? segment.sid : e.sid;
+    const session = normaliserSommeil({ sid, time: debut, value: valeur, deleted: e.deleted });
+    if (session) sessions.push(session);
+  }
+  return sessions;
+}
+
+/** Fenêtre des résumés : début exclu, fin incluse, sur les minuits UTC qui encadrent la plage. */
+export function fenetreDesResumes(debut: Date, fin: Date): { start_time: number; end_time: number } {
+  const JOUR = 86_400;
+  return {
+    start_time: Math.floor(debut.getTime() / 1000 / JOUR) * JOUR - JOUR,
+    end_time: Math.ceil(fin.getTime() / 1000 / JOUR) * JOUR,
+  };
+}
+
+/** Noms des champs d'un enregistrement (et de sa valeur) : de quoi voir un format qui a changé, sans aucune donnée. */
+function champsDe(e: EnregistrementXiaomi): string[] {
+  let v: unknown = e.value;
+  try {
+    if (typeof v === 'string') v = JSON.parse(v);
+  } catch {
+    v = null;
+  }
+  const dedans = v !== null && typeof v === 'object' ? Object.keys(v as object).map((c) => `value.${c}`) : [`value:${typeof e.value}`];
+  return [...Object.keys(e), ...dedans].sort().slice(0, 80);
+}
+
 // ── Client ────────────────────────────────────────────────────────────────────
 
 interface Session {
@@ -389,8 +448,17 @@ export function creerClientXiaomi(o: OptionsXiaomi): ClientXiaomi {
     return (corps.result ?? {}) as Record<string, unknown>;
   }
 
+  let brutes = 0;
+  let illisibles = 0;
+  let champs: string[] = [];
+  /** Noms des champs de la première réponse de données (aucune valeur) : dit si `data_list` existe. */
+  let reponse: string[] = [];
+  let resumes = 0;
+  let segments = 0;
+
   return {
     passTokenRecu: () => jetonRecu,
+    diagnostic: () => ({ brutes, illisibles, champs, reponse, resumes, segments }),
     async sessionsSommeil(debut, fin) {
       // Une connexion par client : les plages lues au même passage la partagent.
       session ??= connecter().catch((e: unknown) => {
@@ -398,24 +466,46 @@ export function creerClientXiaomi(o: OptionsXiaomi): ClientXiaomi {
         throw e;
       });
       const s = await session;
-      const enregistrements: EnregistrementXiaomi[] = [];
-      const vus = new Set<string>();
-      let suivante: string | undefined;
-      for (let page = 1; ; page++) {
-        if (page > PAGES_MAX) throw new ErreurXiaomi('xiaomi_reponse_invalide', 'pagination sans fin');
-        const r = await demander(s, CHEMIN_DONNEES, {
-          start_time: Math.floor(debut.getTime() / 1000),
-          end_time: Math.floor(fin.getTime() / 1000),
-          key: 'sleep',
-          ...(suivante ? { next_key: suivante } : {}),
-        });
-        if (Array.isArray(r.data_list)) enregistrements.push(...(r.data_list as EnregistrementXiaomi[]));
-        if (!r.has_more || !r.next_key) break;
-        suivante = String(r.next_key);
-        if (vus.has(suivante)) throw new ErreurXiaomi('xiaomi_reponse_invalide', 'curseur de pagination répété');
-        vus.add(suivante);
+      const lire = async (chemin: string, charge: Record<string, unknown>): Promise<EnregistrementXiaomi[]> => {
+        const enregistrements: EnregistrementXiaomi[] = [];
+        const vus = new Set<string>();
+        let suivante: string | undefined;
+        for (let page = 1; ; page++) {
+          if (page > PAGES_MAX) throw new ErreurXiaomi('xiaomi_reponse_invalide', 'pagination sans fin');
+          const r = await demander(s, chemin, { ...charge, ...(suivante ? { next_key: suivante } : {}) });
+          if (chemin === CHEMIN_DONNEES && reponse.length === 0) reponse = Object.keys(r).sort().slice(0, 40);
+          if (Array.isArray(r.data_list)) enregistrements.push(...(r.data_list as EnregistrementXiaomi[]));
+          if (!r.has_more || !r.next_key) break;
+          suivante = String(r.next_key);
+          if (vus.has(suivante)) throw new ErreurXiaomi('xiaomi_reponse_invalide', 'curseur de pagination répété');
+          vus.add(suivante);
+        }
+        return enregistrements;
+      };
+      const sessions: SessionSommeil[] = [];
+      for (const e of await lire(CHEMIN_DONNEES, {
+        start_time: Math.floor(debut.getTime() / 1000),
+        end_time: Math.floor(fin.getTime() / 1000),
+        key: 'sleep',
+      })) {
+        brutes++;
+        const s = normaliserSommeil(e);
+        if (s) sessions.push(s);
+        else if (illisibles++ === 0) champs = champsDe(e);
       }
-      return enregistrements.map(normaliserSommeil).filter((x): x is SessionSommeil => x !== null);
+      // Les résumés quotidiens sont lus à chaque fois : depuis le 26/11, les nuits n'arrivent plus
+      // que par eux, et une plage peut mêler les deux (12/12 : la nuit du 26 au 27/11 manquait
+      // parce que la plage contenait encore deux sessions brutes). Même heure de début : la
+      // session brute est gardée.
+      const debuts = new Set(sessions.map((x) => x.debut));
+      for (const e of await lire(CHEMIN_RESUMES, { ...fenetreDesResumes(debut, fin), tag: 'daily_report', key: 'sleep' })) {
+        resumes++;
+        const duResume = sessionsDuResume(e);
+        segments += duResume.length;
+        if (duResume.length === 0 && champs.length === 0) champs = champsDe(e);
+        sessions.push(...duResume.filter((x) => !debuts.has(x.debut)));
+      }
+      return sessions;
     },
   };
 }

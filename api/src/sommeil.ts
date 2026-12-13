@@ -33,6 +33,15 @@ export interface EtatSynchro {
   /** Rattrapage en cours : reste à lire [depuis, curseur]. */
   rattrapage?: { depuis: string; curseur: string } | null;
   rattrapage_lance_le?: string | null;
+  /** Diagnostic du dernier passage : enregistrements bruts reçus de Xiaomi, dont illisibles, et champs du premier illisible. */
+  brutes?: number;
+  illisibles?: number;
+  champs_illisibles?: string[];
+  /** Noms des champs de la réponse de données Xiaomi (aucune valeur). */
+  champs_reponse?: string[];
+  /** Résumés quotidiens lus (quand les données brutes sont vides) et sessions qu'ils ont données. */
+  resumes?: number;
+  segments?: number;
 }
 
 export interface ReglagesXiaomi {
@@ -84,7 +93,11 @@ interface DetailsSommeil extends Partial<ComplementsSommeil> {
   sieste: boolean;
 }
 
-/** Insère ou met à jour chaque session par sa clé Xiaomi ; une ligne inchangée n'est pas réécrite. */
+/**
+ * Insère ou met à jour chaque session par sa clé Xiaomi ; une ligne inchangée n'est pas réécrite.
+ * Une nuit déjà gardée sous une autre clé (même heure de début : données brutes puis résumé
+ * quotidien, ou l'inverse) n'est pas écrite une seconde fois.
+ */
 export async function enregistrerSessions(db: D1Database, utilisateur: string, sessions: SessionSommeil[], maintenant: Date) {
   if (sessions.length === 0) return;
   const recu = versInstant(maintenant);
@@ -97,13 +110,16 @@ export async function enregistrerSessions(db: D1Database, utilisateur: string, s
       return db
         .prepare(
           `INSERT INTO mesures (utilisateur, type, source, cle, debut, fin, valeur, details, recu_le)
-           VALUES (?, 'sommeil', 'xiaomi', ?, ?, ?, ?, ?, ?)
+           SELECT ?, 'sommeil', 'xiaomi', ?, ?, ?, ?, ?, ?
+           WHERE NOT EXISTS (
+             SELECT 1 FROM mesures WHERE utilisateur = ? AND type = 'sommeil' AND source = 'xiaomi' AND debut = ? AND cle <> ?
+           )
            ON CONFLICT (utilisateur, type, source, cle) DO UPDATE SET
              debut = excluded.debut, fin = excluded.fin, valeur = excluded.valeur, details = excluded.details, recu_le = excluded.recu_le
            WHERE mesures.debut IS NOT excluded.debut OR mesures.fin IS NOT excluded.fin
               OR mesures.valeur IS NOT excluded.valeur OR mesures.details IS NOT excluded.details`,
         )
-        .bind(utilisateur, s.id, s.debut, s.fin, s.endormi_min, JSON.stringify(details), recu);
+        .bind(utilisateur, s.id, s.debut, s.fin, s.endormi_min, JSON.stringify(details), recu, utilisateur, s.debut, s.id);
     }),
   );
   // Le sommeil mesuré change les levers et la dette : les résultats gardés sont périmés.
@@ -263,6 +279,8 @@ async function synchroniserSommeilSousVerrou(
     etat.erreur = e instanceof ErreurXiaomi ? e.code : 'erreur_interne';
     throw e;
   } finally {
+    const d = client.diagnostic?.();
+    if (d) Object.assign(etat, { brutes: d.brutes, illisibles: d.illisibles, ...(d.champs.length > 0 ? { champs_illisibles: d.champs } : {}), champs_reponse: d.reponse, resumes: d.resumes, segments: d.segments });
     await ecrireCache(db, utilisateur, CLES_CACHE.synchroXiaomi, etat, maintenant);
     const recu = client.passTokenRecu?.() ?? null;
     if (cle && recu && recu !== garde) await garderJeton(db, utilisateur, identifiants.userId, cle, recu, maintenant);
@@ -334,6 +352,11 @@ export function journeeDeLaSieste(s: { debut: string; fin: string; sieste: boole
  * moins d'une heure après la fin d'une session de nuit est un rendormissement : elle prolonge la
  * nuit (même rattachement), même si elle tombe après le lever prévu ou que la montre la marque
  * sieste. Une vraie sieste (plus d'une heure après la nuit) reste une sieste.
+ *
+ * Nuit courte commencée après le lever prévu (bug du 26/11 : coucher à 04:35 un jour de lever à
+ * 04:30, 165 min comptées en sieste et la nuit laissée « non mesurée ») : une session que Xiaomi ne
+ * marque pas sieste, qui tombe dans la journée D mais dont le milieu la rattache à la nuit D − 1,
+ * est cette nuit si aucune session ne l'a déjà mesurée.
  */
 export function separerSiestes(sessions: SommeilMesure[], journees: JourneeDeVeille[], fuseau: string) {
   const nuits: SommeilMesure[] = [];
@@ -342,7 +365,11 @@ export function separerSiestes(sessions: SommeilMesure[], journees: JourneeDeVei
   let derniereNuit: SommeilMesure | null = null;
   for (const s of ordre) {
     const prolonge: boolean = derniereNuit !== null && Date.parse(s.debut) - Date.parse(derniereNuit.fin) < RENDORMISSEMENT_MS;
-    const jour = prolonge ? null : journeeDeLaSieste(s, journees, fuseau);
+    let jour = prolonge ? null : journeeDeLaSieste(s, journees, fuseau);
+    if (jour !== null && !s.sieste) {
+      const veille = ajouterJours(jour, -1);
+      if (nuitDeLaSession(s, fuseau) === veille && !nuits.some((n) => nuitDeLaSession(n, fuseau) === veille)) jour = null;
+    }
     if (jour === null) {
       const nuit: SommeilMesure = prolonge ? { ...s, sieste: false, nuit: nuitDeLaSession(derniereNuit!, fuseau) } : s;
       nuits.push(nuit);

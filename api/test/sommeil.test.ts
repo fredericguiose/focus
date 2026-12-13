@@ -147,6 +147,41 @@ describe('siestes : classement nuit / sieste (§4.6)', () => {
     expect(journeeDeLaSieste(s('2026-10-20T13:00:00Z', '2026-10-20T13:30:00Z', 25, true), [LUNDI], PARIS)).toBe('2026-10-20');
   });
 
+  // Production, nuit du dim. 22 au lun. 23/11 (Cayenne) : une seule session, 04:35–07:20, un jour de
+  // lever prévu à 04:30. Classée sieste du lundi : nuit « non mesurée », 165 min de « rattrapage ».
+  describe('nuit courte commencée après le lever prévu (26/11)', () => {
+    const CAYENNE = 'America/Cayenne';
+    const DIMANCHE = { date: '2026-11-22', fuseau: CAYENNE, lever: '2026-11-22T10:00:00Z', coucher: '2026-11-22T23:00:00Z' };
+    const LUNDI_C = { date: '2026-11-23', fuseau: CAYENNE, lever: '2026-11-23T07:30:00Z', coucher: '2026-11-23T23:00:00Z' };
+    const courte = s('2026-11-23T07:35:00Z', '2026-11-23T10:20:00Z', 165);
+
+    it('seule session de la nuit : c\'est la nuit du 22, pas une sieste du 23', () => {
+      const { nuits, siestes } = separerSiestes([courte], [DIMANCHE, LUNDI_C], CAYENNE);
+      expect(siestes.size).toBe(0);
+      expect(rattacherAuxNuits(nuits, [{ nuit: '2026-11-22', fuseau: CAYENNE }]).get('2026-11-22')).toMatchObject({ endormi_min: 165 });
+    });
+
+    it('la nuit du 22 déjà mesurée : la même session reste une sieste du 23', () => {
+      const nuit = s('2026-11-23T01:00:00Z', '2026-11-23T06:00:00Z', 290);
+      const { nuits, siestes } = separerSiestes([nuit, courte], [DIMANCHE, LUNDI_C], CAYENNE);
+      expect(nuits.map((n) => n.endormi_min)).toEqual([290]);
+      expect(siestes.get('2026-11-23')).toEqual([{ debut: courte.debut, fin: courte.fin, minutes: 165 }]);
+    });
+
+    it('une sieste de l\'après-midi sans nuit mesurée reste une sieste', () => {
+      const aprem = s('2026-11-23T17:00:00Z', '2026-11-23T18:00:00Z', 55);
+      const { nuits, siestes } = separerSiestes([aprem], [DIMANCHE, LUNDI_C], CAYENNE);
+      expect(nuits).toEqual([]);
+      expect(siestes.get('2026-11-23')).toHaveLength(1);
+    });
+
+    it('marquée sieste par Xiaomi : reste une sieste', () => {
+      const { nuits, siestes } = separerSiestes([{ ...courte, sieste: true }], [DIMANCHE, LUNDI_C], CAYENNE);
+      expect(nuits).toEqual([]);
+      expect(siestes.get('2026-11-23')).toHaveLength(1);
+    });
+  });
+
   it('sépare siestes et nuits ; la nuit garde son seul sommeil', () => {
     const { nuits, siestes } = separerSiestes(
       [
