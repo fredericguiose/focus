@@ -69,6 +69,8 @@ type Demon struct {
 	erreurs map[string]string
 
 	reveilReseau chan struct{}
+	rafraichiMu  sync.Mutex // RafraichirMaintenant : une demande à la fois
+	rafraichiLe  time.Time
 	fond         sync.WaitGroup // rafraîchissements lancés en arrière-plan
 }
 
@@ -445,6 +447,24 @@ func (d *Demon) OuvrirSession(ctx context.Context, o local.DemandeOuverture) err
 	}
 	d.o.Journal.Info("session ouverte", "tache", o.TacheID, "apps", o.Apps)
 	d.DemanderRafraichissement(ctx)
+	return nil
+}
+
+// RafraichirMaintenant : demandé par l'extension après une ouverture de session faite par l'API.
+// Synchrone : quand l'appel rend la main, le fichier hosts est à jour. Les demandes arrivées
+// pendant qu'une autre s'exécute, ou moins d'une seconde après, ne refont pas d'appel à l'API.
+func (d *Demon) RafraichirMaintenant(ctx context.Context) error {
+	d.rafraichiMu.Lock()
+	defer d.rafraichiMu.Unlock()
+	if t := d.o.Horloge(); t.Sub(d.rafraichiLe) >= time.Second {
+		c, annuler := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer annuler()
+		if err := d.Rafraichir(c); err != nil {
+			return err
+		}
+		d.rafraichiLe = d.o.Horloge()
+	}
+	d.Appliquer()
 	return nil
 }
 

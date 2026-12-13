@@ -30,8 +30,9 @@ const margeContinue = time.Second
 type Dialogues interface {
 	// Question renvoie true pour « Je continue », false pour « J'arrête ».
 	Question(ctx context.Context, texte string) (bool, error)
-	// Patienter affiche un compte à rebours ; ErrAnnule si l'utilisateur le ferme.
-	Patienter(ctx context.Context, texte string, duree time.Duration, annulable bool) error
+	// Patienter affiche un compte à rebours ; ErrAnnule si l'utilisateur le ferme ou clique sur
+	// le bouton `annuler` (son libellé ; vide : pas de bouton).
+	Patienter(ctx context.Context, texte string, duree time.Duration, annuler string) error
 	Choisir(ctx context.Context, texte string, options []string) (string, error)
 	Saisir(ctx context.Context, texte, defaut string) (string, error)
 	Informer(texte string)
@@ -208,48 +209,46 @@ func (a *Agent) prevenirDuVerrou(e local.Etat, t time.Time) {
 	a.Journal.Info("préavis du verrou", "dans_min", minutes, "mode", e.ProchainMode)
 }
 
+// poser : l'attente d'abord, la réponse ensuite (12/12). Avant, « Je continue » se cliquait tout
+// de suite et l'attente défilait après, dans une fenêtre qui se fermait seule : elle ne retenait
+// rien. « J'arrête » reste immédiat, pendant l'attente comme après.
 func (a *Agent) poser(ctx context.Context, s local.SessionLocale, h planning.Horloge) {
 	q := *s.Question
-	continuer, err := a.Dialogues.Question(ctx, fmt.Sprintf("Toujours sur « %s » ?", s.Tache.Nom))
-	if err != nil {
+	texte := fmt.Sprintf("Toujours sur « %s » ?", s.Tache.Nom)
+	sansReponse := func(err error) {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			a.Dialogues.Informer(fmt.Sprintf("Pas de réponse : la session « %s » est fermée.", s.Tache.Nom))
 		} else if ctx.Err() == nil {
 			a.Journal.Error("dialogue de question", "erreur", err)
 		}
-		return
+	}
+	continuer := true
+	if reste := AttenteRestante(q, h.Maintenant(a.maintenant())); reste > 0 {
+		err := a.Dialogues.Patienter(ctx, texte+" Réponse possible dans", reste+margeContinue, "J'arrête")
+		switch {
+		case errors.Is(err, ErrAnnule):
+			continuer = false
+		case err != nil:
+			sansReponse(err)
+			return
+		}
+	}
+	if continuer {
+		var err error
+		if continuer, err = a.Dialogues.Question(ctx, texte); err != nil {
+			sansReponse(err)
+			return
+		}
 	}
 	reponse := "arrete"
 	if continuer {
 		reponse = "continue"
-		if reste := AttenteRestante(q, h.Maintenant(a.maintenant())); reste > 0 {
-			reste += margeContinue
-			err := a.Dialogues.Patienter(ctx, "Je continue dans", reste, false)
-			if errors.Is(err, ErrAnnule) {
-				// Fenêtre fermée : le choix « continuer » reste valable, on attend sans elle.
-				err = attendre(ctx, AttenteRestante(q, h.Maintenant(a.maintenant()))+margeContinue)
-			}
-			if err != nil {
-				return
-			}
-		}
 	}
 	if err := a.Canal.Repondre(ctx, s.ID, local.DemandeReponse{QuestionID: q.ID, Reponse: reponse}); err != nil {
 		a.Dialogues.Erreur("Réponse non prise en compte : " + message(err))
 		return
 	}
 	a.Journal.Info("réponse envoyée", "session", s.ID, "reponse", reponse)
-}
-
-func attendre(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-t.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 // Ouvrir : choix de la tâche, apps, attente, puis demande d'ouverture. Les refus de l'API
@@ -302,7 +301,7 @@ func (a *Agent) Ouvrir(ctx context.Context, apps []string) error {
 			return nil
 		}
 	}
-	if err := a.Dialogues.Patienter(ctx, fmt.Sprintf("Session « %s » dans", tache.Nom), AttenteOuverture, true); err != nil {
+	if err := a.Dialogues.Patienter(ctx, fmt.Sprintf("Session « %s » dans", tache.Nom), AttenteOuverture, "Annuler"); err != nil {
 		if errors.Is(err, ErrAnnule) {
 			return nil
 		}

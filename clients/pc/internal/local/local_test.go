@@ -14,6 +14,7 @@ import (
 )
 
 type fournisseurFactice struct {
+	rafraichis int
 	ouvertures []DemandeOuverture
 	reponses   map[string]DemandeReponse
 }
@@ -41,6 +42,36 @@ func (f *fournisseurFactice) OuvrirSession(_ context.Context, d DemandeOuverture
 func (f *fournisseurFactice) Repondre(_ context.Context, id string, d DemandeReponse) error {
 	f.reponses[id] = d
 	return nil
+}
+
+func (f *fournisseurFactice) RafraichirMaintenant(context.Context) error {
+	f.rafraichis++
+	return nil
+}
+
+// L'extension appelle POST /rafraichir après avoir ouvert une session par l'API (12/12).
+func TestRafraichir(t *testing.T) {
+	f := &fournisseurFactice{reponses: map[string]DemandeReponse{}}
+	srv := httptest.NewServer(Gestionnaire(f))
+	defer srv.Close()
+	envoyer := func(entete bool) int {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/rafraichir", nil)
+		if entete {
+			req.Header.Set(EnTete, "1")
+		}
+		rep, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep.Body.Close()
+		return rep.StatusCode
+	}
+	if s := envoyer(false); s != http.StatusForbidden || f.rafraichis != 0 {
+		t.Fatalf("sans en-tête : statut %d, %d rafraîchissement(s)", s, f.rafraichis)
+	}
+	if s := envoyer(true); s != http.StatusNoContent || f.rafraichis != 1 {
+		t.Fatalf("avec en-tête : statut %d, %d rafraîchissement(s)", s, f.rafraichis)
+	}
 }
 
 func TestAllerRetour(t *testing.T) {

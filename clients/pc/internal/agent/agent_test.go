@@ -64,24 +64,33 @@ type dialoguesFactices struct {
 	mu        sync.Mutex
 	continuer bool
 	bloquer   bool // Question attend l'annulation du contexte
-	attentes  []time.Duration
-	erreurs   []string
-	preavis   []string
-	infos     []string
-	saisie    string
+	questions int
+	// « J'arrête » cliqué pendant le compte à rebours qui précède la question
+	arreterPendantLAttente bool
+	attentes               []time.Duration
+	erreurs                []string
+	preavis                []string
+	infos                  []string
+	saisie                 string
 }
 
 func (d *dialoguesFactices) Question(ctx context.Context, _ string) (bool, error) {
+	d.mu.Lock()
+	d.questions++
+	d.mu.Unlock()
 	if d.bloquer {
 		<-ctx.Done()
 		return false, ctx.Err()
 	}
 	return d.continuer, nil
 }
-func (d *dialoguesFactices) Patienter(_ context.Context, _ string, duree time.Duration, _ bool) error {
+func (d *dialoguesFactices) Patienter(_ context.Context, _ string, duree time.Duration, _ string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.attentes = append(d.attentes, duree)
+	if d.arreterPendantLAttente {
+		return ErrAnnule
+	}
 	return nil
 }
 func (d *dialoguesFactices) Choisir(_ context.Context, _ string, options []string) (string, error) {
@@ -150,8 +159,21 @@ func TestArret(t *testing.T) {
 	a := nouvelAgent(c, d)
 	a.Tour(context.Background())
 	a.fond.Wait()
-	if len(c.reponses) != 1 || c.reponses[0].Reponse != "arrete" || len(d.attentes) != 0 {
-		t.Fatalf("réponses %+v, attentes %v", c.reponses, d.attentes)
+	// L'attente passe avant la question (12/12) : elle a donc eu lieu, puis « J'arrête ».
+	if len(c.reponses) != 1 || c.reponses[0].Reponse != "arrete" || len(d.attentes) != 1 || d.questions != 1 {
+		t.Fatalf("réponses %+v, attentes %v, questions %d", c.reponses, d.attentes, d.questions)
+	}
+}
+
+// « J'arrête » reste immédiat : cliqué pendant l'attente, il répond sans poser la question.
+func TestArretPendantLAttente(t *testing.T) {
+	c := &canalFactice{etat: local.Etat{Maintenant: t0, Sessions: []local.SessionLocale{session(false)}}}
+	d := &dialoguesFactices{continuer: true, arreterPendantLAttente: true}
+	a := nouvelAgent(c, d)
+	a.Tour(context.Background())
+	a.fond.Wait()
+	if len(c.reponses) != 1 || c.reponses[0].Reponse != "arrete" || d.questions != 0 {
+		t.Fatalf("réponses %+v, questions %d", c.reponses, d.questions)
 	}
 }
 

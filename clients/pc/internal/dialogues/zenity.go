@@ -47,11 +47,11 @@ func (Zenity) Question(ctx context.Context, texte string) (bool, error) {
 	}
 }
 
-func (Zenity) Patienter(ctx context.Context, texte string, duree time.Duration, annulable bool) error {
+func (Zenity) Patienter(ctx context.Context, texte string, duree time.Duration, annuler string) error {
 	secondes := max(int((duree+time.Second-1)/time.Second), 1)
 	opts := []zenity.Option{zenity.Title(titre), zenity.Context(ctx), zenity.MaxValue(secondes)}
-	if annulable {
-		opts = append(opts, zenity.CancelLabel("Annuler"))
+	if annuler != "" {
+		opts = append(opts, zenity.CancelLabel(annuler))
 	} else {
 		opts = append(opts, zenity.NoCancel())
 	}

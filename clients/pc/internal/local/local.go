@@ -58,6 +58,9 @@ type Fournisseur interface {
 	Taches(ctx context.Context) ([]planning.Tache, error)
 	OuvrirSession(ctx context.Context, d DemandeOuverture) error
 	Repondre(ctx context.Context, sessionID string, d DemandeReponse) error
+	// RafraichirMaintenant relit le planning et l'applique avant de répondre (12/12 : l'extension
+	// l'appelle après avoir ouvert une session par l'API, pour ne pas attendre le prochain passage).
+	RafraichirMaintenant(ctx context.Context) error
 }
 
 var identifiantValide = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
@@ -92,6 +95,13 @@ func Gestionnaire(f Fournisseur) http.Handler {
 			}
 		}
 		if err := f.OuvrirSession(r.Context(), d); err != nil {
+			repondreErreur(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /rafraichir", func(w http.ResponseWriter, r *http.Request) {
+		if err := f.RafraichirMaintenant(r.Context()); err != nil {
 			repondreErreur(w, err)
 			return
 		}
