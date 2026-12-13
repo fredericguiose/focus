@@ -5,6 +5,7 @@ import type { ReponseStatut } from '@/api/contrat';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Ecran } from '@/composants/coquille/navigation';
 import { ETATS } from '@/composants/engagements/etats';
+import { accorde, semaineAAfficher } from '@/composants/statut/CarteSommeil';
 import { formaterDuree } from '@/lib/temps';
 import { cn } from '@/lib/utils';
 
@@ -57,17 +58,22 @@ function Engagements({ statut }: { statut: ReponseStatut }) {
 function Sommeil({ statut }: { statut: ReponseStatut }) {
   const derniere = statut.nuits?.at(-1);
   const dormi = derniere?.endormi_min;
-  const reste = statut.dette_semaine?.reste_min;
+  // Même semaine que la page Sommeil : celle en cours, ou la dernière close tant que la nouvelle
+  // n'a aucune nuit mesurée (le dimanche). Sinon la carte dit « rien » pendant que la page compte.
+  const semaine = semaineAAfficher(statut.dette_semaine, statut.bilans_semaines)?.semaine;
   return (
     <Domaine ecran="sommeil" titre="Sommeil" icone={Moon}>
       <CardTitle className="text-2xl font-semibold tracking-tight tabular-nums">{dormi != null ? formaterDuree(dormi) : '—'}</CardTitle>
       <p className="text-muted-foreground text-xs">{dormi != null ? 'dormies la nuit dernière' : 'nuit dernière non mesurée'}</p>
-      {reste !== undefined ? (
-        <p className="text-sm">
-          {reste > 0 ? (
+      {semaine ? (
+        <p className="text-sm" data-testid="resume-dette">
+          {semaine.reste_min > 0 ? (
             <>
-              <span className="font-medium tabular-nums">{formaterDuree(reste)}</span> à rattraper cette semaine
+              <span className="font-medium tabular-nums">{formaterDuree(semaine.reste_min)}</span>{' '}
+              {semaine.close ? `non ${accorde(semaine.reste_min, 'rattrapée')} la semaine passée` : 'à rattraper cette semaine'}
             </>
+          ) : semaine.close ? (
+            'Rien à rattraper : semaine passée soldée'
           ) : (
             'Rien à rattraper cette semaine'
           )}
