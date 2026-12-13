@@ -196,6 +196,8 @@ export interface OptionsSimulation {
   etiquettesManquantes?: string[];
   /** Arrêts de Focus cette semaine (`?arrets=1`) : l'alerte s'affiche, avec une nuit coupée et un arrêt sans trace. */
   arrets?: boolean;
+  /** Soirée : deux compteurs (tâches, retards) loin du but, pour voir ce qu'on gagne à tout finir. */
+  retards?: boolean;
   /** Régularité : une bande par jour, qui dérive vers plus tard (la zone du 13/12). */
   zone?: boolean;
   /** Groupes d'apps de départ (défaut : un groupe « Claude »). */
@@ -580,6 +582,14 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     const ouv = ouverture(date, exceptions);
     const coucher = coucherApplique(date, exceptions);
     const restantes = faits.prioritairesRestantes;
+    if (options.retards) {
+      const tard = coucher - 30 * MINUTE;
+      const tot = coucher - 6 * 60 * MINUTE;
+      const compteur = (taches: 'prioritaires' | 'retards', faites: number, total: number, ouvertureA: number) => ({
+        taches, faites, total, ouverture: versInstant(ouvertureA), si_tout_fait: versInstant(tot), si_rien_fait: versInstant(tard), bonus_des: null,
+      });
+      return { ouverture: versInstant(tard), prorata: [compteur('prioritaires', 1, 3, tot + (tard - tot) * (2 / 3)), compteur('retards', 0, 4, tard)] };
+    }
     return {
       ouverture: versInstant(ouv),
       prorata: [{

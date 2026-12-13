@@ -8,7 +8,7 @@ import { libelleAppareil } from '@/lib/appareils';
 import { type FamilleMode, infoMode, STYLES_FAMILLE } from '@/lib/modes';
 import { appareilPrincipal, type EtapeJour, etapesDuJour } from '@/lib/parcours';
 import { etatCondition, STYLES_ETAT } from '@/lib/etats';
-import { formaterHeure, formaterHeureRelative } from '@/lib/temps';
+import { formaterDuree, formaterHeure, formaterHeureRelative } from '@/lib/temps';
 import { cn } from '@/lib/utils';
 
 // Classes écrites en entier pour Tailwind.
@@ -46,55 +46,45 @@ function Condition({ c }: { c: ConditionParcours }) {
 
 /**
  * 13/12 (« c'est pas clair […] le parcours comment tu le présentes ») : la soirée libre s'ouvre à
- * une heure qui avance avec ce qui est fait. En gros : l'heure si tout est fait et l'heure pour
- * l'instant, sur une jauge (« faut lire le texte en petit pour voir que ma soirée peut s'ouvrir
- * à 14h ») ; dessous, les compteurs qui la font avancer.
+ * une heure qui avance avec ce qui est fait. Une barre par compteur, qui se remplit avec ce qui est
+ * fait, et l'heure que ce compteur donne (en couleur : celui qui retient la soirée). Dessous, en
+ * clair, ce qu'on gagne à tout finir (« faut lire le texte en petit pour voir que ma soirée peut
+ * s'ouvrir à 14h »).
  */
 function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; fuseau: string; reportMin: number }) {
-  const h = (t: number) => formaterHeure(new Date(t).toISOString(), fuseau);
-  // La plus tardive des conditions compte : pour « tout fait » comme pour « rien de plus ».
+  const h = (t: number | string) => formaterHeure(typeof t === 'string' ? t : new Date(t).toISOString(), fuseau);
+  // La plus tardive des conditions compte : pour « tout fini » comme pour l'heure actuelle.
   const tot = Math.max(...soiree.prorata.map((p) => Date.parse(p.si_tout_fait)));
-  const tard = Math.max(...soiree.prorata.map((p) => Date.parse(p.si_rien_fait)));
   const actuelle = Date.parse(soiree.ouverture);
-  const gagnable = actuelle > tot;
-  const position = tard > tot ? Math.min(100, Math.max(0, ((actuelle - tot) / (tard - tot)) * 100)) : 0;
+  const gainMin = Math.round((actuelle - tot) / 60_000);
+  const plusieurs = soiree.prorata.length > 1;
   return (
-    <div className="mt-2 grid gap-2.5 text-sm" data-testid="ouverture-soiree">
-      {gagnable ? (
-        <div className="grid gap-1.5 rounded-lg border px-3 py-2.5">
-          <div className="flex items-end justify-between gap-3">
-            <span className="grid">
-              <span className="text-succes text-xl font-semibold tracking-tight tabular-nums">{h(tot)}</span>
-              <span className="text-muted-foreground text-xs">{soiree.prorata.length > 1 ? 'si les deux sont finis' : 'si tout est fait'}</span>
-            </span>
-            <span className="grid text-right">
-              <span className="text-xl font-semibold tracking-tight tabular-nums">{h(actuelle)}</span>
-              <span className="text-muted-foreground text-xs">pour l'instant</span>
-            </span>
-          </div>
-          <div className="bg-muted relative h-1.5 rounded-full" aria-hidden>
-            <span className="bg-succes/70 absolute inset-y-0 left-0 rounded-full" style={{ width: `${position}%` }} />
-            <span className="bg-foreground border-background absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2" style={{ left: `${position}%` }} />
-          </div>
-        </div>
-      ) : null}
-      <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
+    <div className="mt-2 grid gap-3 text-sm" data-testid="ouverture-soiree">
+      <ul className="grid gap-2.5">
         {soiree.prorata.map((p) => {
           const fini = p.total === 0 || p.faites === p.total;
-          const { Icone, couleur } = STYLES_ETAT[fini ? 'fait' : 'a_faire'];
+          // Celle qui donne l'heure la plus tardive est celle qui retient la soirée.
+          const retient = !fini && Date.parse(p.ouverture) >= actuelle;
           return (
-            <li key={p.taches} className="flex items-center gap-1.5">
-              <Icone className={cn('size-4 shrink-0', couleur)} aria-hidden />
-              <span>
-                {p.taches === 'retards' ? 'Retards rattrapés' : 'Tâches P1/P2 faites'} :{' '}
-                <span className="font-semibold tabular-nums">{p.total === 0 ? 'rien à faire' : `${p.faites}/${p.total}`}</span>
+            <li key={p.taches} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
+              <span className="flex items-baseline gap-2">
+                <span className="font-medium">{p.taches === 'retards' ? 'Retards rattrapés' : 'Tâches P1/P2 faites'}</span>
+                <span className={cn('tabular-nums', fini ? 'text-succes' : 'text-muted-foreground')}>{p.total === 0 ? 'rien à faire' : `${p.faites}/${p.total}`}</span>
+              </span>
+              <span className={cn('text-right tabular-nums', retient ? 'text-avertissement font-semibold' : fini ? 'text-succes' : 'text-muted-foreground')}>{h(p.ouverture)}</span>
+              {/* La barre se remplit avec ce qui est fait : pleine, ce compteur ne retient plus rien. */}
+              <span className="bg-muted col-span-2 h-1.5 overflow-hidden rounded-full" aria-hidden>
+                <span className={cn('block h-full rounded-full', fini ? 'bg-succes' : 'bg-avertissement')} style={{ width: `${p.total === 0 ? 100 : (p.faites / p.total) * 100}%` }} />
               </span>
             </li>
           );
         })}
       </ul>
-      {soiree.prorata.length > 1 && gagnable ? (
-        <span className="text-muted-foreground text-xs">Il faut les deux : c'est le moins avancé des deux qui fixe l'heure.</span>
+      {gainMin > 0 ? (
+        <p className="border-succes/30 bg-succes/5 rounded-lg border px-3 py-2">
+          {plusieurs ? 'Finis les deux' : 'Finis tout'} : la soirée ouvre à <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>, soit{' '}
+          <span className="font-semibold whitespace-nowrap">{formaterDuree(gainMin)} plus tôt</span>.
+        </p>
       ) : null}
       {reportMin > 0 ? <span className="text-avertissement text-xs">Dont +{reportMin} min de report du coucher.</span> : null}
     </div>
