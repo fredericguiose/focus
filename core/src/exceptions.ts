@@ -528,6 +528,9 @@ export function verrouDejaPose(contexte: Contexte, nuit: DateLocale): boolean {
 /**
  * Couchers repoussés des nuits de `du` à `au` (02/12) : chaque exception `coucher` dont le
  * coucher appliqué recule par rapport à celui que donnaient les exceptions créées avant elle.
+ * 13/12 (« Retirer un engagement ou le décaler reporte techniquement le coucher ») : un engagement
+ * du jour D retiré ou décalé recule le lever de D, donc le coucher de la nuit D − 1 ; il compte
+ * de la même façon, avec le nom de l'engagement.
  */
 export function reportsDuCoucher(contexte: Contexte, du: DateLocale, au: DateLocale): ReportDuCoucher[] {
   const triees = exceptionsTriees(contexte.exceptions);
@@ -535,12 +538,16 @@ export function reportsDuCoucher(contexte: Contexte, du: DateLocale, au: DateLoc
   triees.forEach((e, i) => {
     const d = e.demande;
     // 12/12 : renoncer au coucher (mode sous le plancher) est aussi un report, jusqu'au lever.
-    if ((d.type !== 'coucher' && d.type !== 'sous_plancher') || d.nuit < du || d.nuit > au) return;
-    const avant = coucherApplique({ ...contexte, exceptions: triees.slice(0, i) }, d.nuit);
-    const apres = coucherApplique({ ...contexte, exceptions: triees.slice(0, i + 1) }, d.nuit);
+    const geste = d.type === 'retire' || d.type === 'decale' ? d.type : undefined;
+    if (d.type !== 'coucher' && d.type !== 'sous_plancher' && !geste) return;
+    const nuit = 'nuit' in d ? d.nuit : ajouterJours(d.date, -1);
+    if (nuit < du || nuit > au) return;
+    const avant = coucherApplique({ ...contexte, exceptions: triees.slice(0, i) }, nuit);
+    const apres = coucherApplique({ ...contexte, exceptions: triees.slice(0, i + 1) }, nuit);
     if (apres <= avant) return;
     reports.push({
-      nuit: d.nuit,
+      nuit,
+      ...(geste && 'engagement' in d ? { engagement: d.engagement, geste } : {}),
       exception: e.id,
       le: e.creeeLe,
       avant: ecrireInstant(avant),

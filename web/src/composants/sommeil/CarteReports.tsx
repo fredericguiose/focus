@@ -39,6 +39,11 @@ export function CarteReports({ statut }: { statut: ReponseStatut }) {
                     ? `coucher levé à ${formaterHeure(r.le, fuseau)} (${nomMode})`
                     : `${formaterHeure(r.avant, fuseau)} → ${formaterHeure(r.apres, fuseau)}`}
                 </span>
+                {r.engagement ? (
+                  <span className="text-muted-foreground text-xs first-letter:uppercase">
+                    {r.engagement} {r.geste === 'retire' ? 'retiré' : 'décalé'} le lendemain
+                  </span>
+                ) : null}
                 {r.raison ? <span className="text-muted-foreground text-pretty">{r.raison}</span> : null}
               </li>
             ))}

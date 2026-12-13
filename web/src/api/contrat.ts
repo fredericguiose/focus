@@ -365,8 +365,9 @@ export interface ReportsCoucherSemaine {
   fin: DateLocale;
   nombre: number;
   alerte: boolean;
+  /** `engagement` (13/12) : le coucher a reculé parce que cet engagement du lendemain a été retiré ou décalé. */
   /** `sans_coucher` (12/12) : le coucher a été levé pour la nuit ; `apres` est alors le lever. */
-  reports: { nuit: DateLocale; le: Instant; avant: Instant; apres: Instant; raison: string | null; sans_coucher?: boolean }[];
+  reports: { nuit: DateLocale; le: Instant; avant: Instant; apres: Instant; raison: string | null; sans_coucher?: boolean; engagement?: string; geste?: 'retire' | 'decale' }[];
 }
 
 /**
@@ -505,6 +506,8 @@ export interface EngagementAuCalendrier {
   etat: EtatEngagement;
   /** Arrivé ce jour-là par un déplacement : son jour d'origine. */
   deplace_de: DateLocale | null;
+  /** Retiré ce jour-là : la raison donnée au retrait ; null sans raison (absent d'une API plus ancienne). */
+  raison_retrait?: string | null;
   /** Engagement répété créé depuis l'interface : sa règle. Lui seul s'arrête depuis la page. */
   repete: RepetitionAffichee | null;
   /** Sa preuve ; null s'il n'est pas suivi. */
@@ -682,6 +685,8 @@ export interface ApiFocus {
   choisirIcone(engagement: string, icone: string | null): Promise<void>;
   /** Historique des sessions des `jours` derniers jours (7 par défaut). */
   historiqueSessions(jours?: number): Promise<ReponseHistorique>;
+  /** Étiquettes du compte Todoist, par ordre alphabétique ; `connecte` faux sans jeton Todoist. */
+  etiquettesTodoist(): Promise<{ connecte: boolean; etiquettes: string[] }>;
   groupesApps(): Promise<ReponseGroupes>;
   /** Remplace toute la liste des groupes, dans l'ordre donné. */
   enregistrerGroupesApps(groupes: GroupeAppsSaisi[]): Promise<ReponseGroupes>;

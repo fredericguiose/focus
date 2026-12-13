@@ -293,3 +293,23 @@ describe('tableau de bord épuré (spec §1)', () => {
     expect(screen.getByText('20:45')).toBeTruthy(); // carte : coucher à 20:45
   });
 });
+
+describe('13/12 — dette du dimanche et engagements du lever', () => {
+  it('le dimanche, le tableau de bord compte la semaine qui vient de se clore, comme la page Sommeil', async () => {
+    await rendre('2026-11-08T10:00:00Z', <EcranStatut />);
+    const resume = screen.getByTestId('resume-dette').textContent ?? '';
+    expect(resume).toBe('4 h 47 non rattrapées la semaine passée');
+  });
+
+  it('page Sommeil : l’engagement qui fixe le lever se décale ou se retire sur place', async () => {
+    await rendre(SOIREE);
+    await vider();
+    const section = screen.getByRole('region', { name: 'Ce qui fixe le lever' });
+    expect(section.textContent).toContain('Sport06:00 · réveil 05:30fixe le lever');
+    expect(within(section).getByText('fixe le lever')).toBeTruthy();
+    fireEvent.click(within(section).getAllByRole('button', { name: 'Décaler' })[0]!);
+    await vider();
+    expect(within(screen.getByRole('dialog')).getByLabelText('Heure')).toBeTruthy();
+  });
+});
+

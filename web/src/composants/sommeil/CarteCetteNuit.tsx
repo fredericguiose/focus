@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { JeVaisDormir } from '@/composants/actions/JeVaisDormir';
 import { ChangerCoucher } from '@/composants/sommeil/ChangerCoucher';
+import { EngagementsDuLever } from '@/composants/sommeil/EngagementsDuLever';
 import { RenoncerCoucher } from '@/composants/sommeil/RenoncerCoucher';
 import { nomDuMode, phraseSommeilPerdu, sommeilPerduMin } from '@/lib/nuit';
 import { lignesOuverture } from '@/lib/soiree';
@@ -135,6 +136,7 @@ export function CarteCetteNuit({ statut, maintenant }: { statut: ReponseStatut; 
             ) : null}
           </div>
         )}
+        {sansCoucher ? null : <EngagementsDuLever statut={statut} />}
       </CardContent>
       <JeVaisDormir ouverte={dormir} surChangement={setDormir} />
       <ChangerCoucher ouverte={changer} surChangement={setChanger} surRenoncer={() => setRenoncer(true)} />

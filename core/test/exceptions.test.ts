@@ -486,6 +486,12 @@ describe('reports du coucher (02/12) : compteur pour le bilan', () => {
     ]);
     expect(reportsDuCoucher(c, NUIT, '2026-11-08')).toHaveLength(3);
   });
+
+  it('13/12 : retirer l\'engagement qui fixe le lever recule le coucher de la veille, et compte', () => {
+    const e = { ...exception({ type: 'retire' as const, date: '2026-11-03', engagement: 'travail' }, '2026-11-02T14:00:00Z'), raison: RAISON };
+    const reports = reportsDuCoucher(contexte(APRES_OUVERTURE, { exceptions: [e] }), NUIT, NUIT);
+    expect(reports).toMatchObject([{ nuit: NUIT, engagement: 'travail', geste: 'retire', avant: '2026-11-02T21:30:00Z', apres: '2026-11-02T22:00:00Z', raison: RAISON }]);
+  });
 });
 
 describe('exceptions — changer un engagement le jour même (02/12)', () => {

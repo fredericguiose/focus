@@ -422,6 +422,9 @@ export interface ReportDuCoucher {
   avant: Instant;
   apres: Instant;
   raison: string | null;
+  /** 13/12 : le coucher a reculé parce qu'un engagement du lendemain a été retiré ou décalé. */
+  engagement?: string;
+  geste?: 'retire' | 'decale';
   /** 12/12 : le coucher a été levé pour la nuit (mode sous le plancher) : `apres` est le lever. */
   sansCoucher?: true;
 }

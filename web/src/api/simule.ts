@@ -1583,6 +1583,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         sessions = sessions.filter((x) => x !== s);
       }),
 
+    etiquettesTodoist: () => servir(() => ({ connecte: true, etiquettes: ['lecture', 'maths', 'planning', 'recap'] })),
     groupesApps: () => servir(reponseGroupes),
     enregistrerGroupesApps: (groupes) =>
       servir(() => {
@@ -1765,6 +1766,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
                 verifiable: suivi !== null,
                 etat: etatDe(id, obligatoire, true, suivi),
                 deplace_de: null,
+                raison_retrait: exceptions.findLast((x) => x.demande.type === 'retire' && x.demande.date === date && x.demande.engagement === id)?.raison ?? null,
                 repete: regle?.repete ? { depuis: regle.date, jours: regle.repete.jours, jusqu: regle.repete.jusqu ?? null } : null,
                 suivi,
                 icone: icones[id] ?? null,

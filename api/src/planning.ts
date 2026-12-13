@@ -450,7 +450,7 @@ export function reportsCoucherSemaine(moteur: Moteur, contexte: Contexte, jour: 
     fin: ajouterJours(lundi, 5),
     nombre: reports.length,
     alerte: reports.length > REPORTS_COUCHER_ALERTE,
-    reports: reports.map((r) => ({ nuit: r.nuit, le: r.le, avant: r.avant, apres: r.apres, raison: r.raison, ...(r.sansCoucher ? { sans_coucher: true } : {}) })),
+    reports: reports.map((r) => ({ nuit: r.nuit, le: r.le, avant: r.avant, apres: r.apres, raison: r.raison, ...(r.sansCoucher ? { sans_coucher: true } : {}), ...(r.engagement ? { engagement: r.engagement, geste: r.geste } : {}) })),
   };
 }
 
