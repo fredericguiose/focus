@@ -45,45 +45,77 @@ function Condition({ c }: { c: ConditionParcours }) {
 }
 
 /**
- * 13/12 (« c'est pas clair […] le parcours comment tu le présentes ») : la soirée libre s'ouvre à
- * une heure qui avance avec ce qui est fait. Une barre par compteur, qui se remplit avec ce qui est
- * fait, et l'heure que ce compteur donne (en couleur : celui qui retient la soirée). Dessous, en
- * clair, ce qu'on gagne à tout finir (« faut lire le texte en petit pour voir que ma soirée peut
- * s'ouvrir à 14h »).
+ * 13/12 (« c'est pas clair […] le parcours comment tu le présentes », « faut que tu lises réellement
+ * les règles ») : la soirée libre au prorata (CDC §17, `ouvertureAuProrata` du moteur), dite telle
+ * qu'elle est. Chaque compteur (tâches P1/P2, retards) donne une heure entre « tout fait » (l'heure
+ * normale) et « rien fait » ; chaque tâche faite l'avance d'un pas égal ; la soirée ouvre à la plus
+ * tardive des heures des compteurs. Bonus des tâches : tout fait avant l'heure normale, elle ouvre
+ * dès la dernière cochée, sans descendre sous un plancher.
  */
 function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; fuseau: string; reportMin: number }) {
   const h = (t: number | string) => formaterHeure(typeof t === 'string' ? t : new Date(t).toISOString(), fuseau);
-  // La plus tardive des conditions compte : pour « tout fini » comme pour l'heure actuelle.
-  const tot = Math.max(...soiree.prorata.map((p) => Date.parse(p.si_tout_fait)));
-  const actuelle = Date.parse(soiree.ouverture);
-  const gainMin = Math.round((actuelle - tot) / 60_000);
-  const plusieurs = soiree.prorata.length > 1;
+  const ms = Date.parse;
+  const tot = Math.max(...soiree.prorata.map((p) => ms(p.si_tout_fait)));
+  const tard = Math.max(...soiree.prorata.map((p) => ms(p.si_rien_fait)));
+  const actuelle = ms(soiree.ouverture);
+  const aFaire = soiree.prorata.filter((p) => p.total > 0 && p.faites < p.total);
+  // « tes 2 tâches P1/P2 et tes 4 retards » : ce qu'il reste, nommé, plutôt que « les deux ».
+  const reste = aFaire
+    .map((p) => {
+      const n = p.total - p.faites;
+      return p.taches === 'retards' ? `${n} retard${n > 1 ? 's' : ''}` : `${n} tâche${n > 1 ? 's' : ''} P1/P2`;
+    })
+    .join(' et ');
+  const bonus = soiree.prorata.find((p) => p.bonus_des !== null && ms(p.bonus_des) < ms(p.si_tout_fait) && p.faites < p.total);
   return (
     <div className="mt-2 grid gap-3 text-sm" data-testid="ouverture-soiree">
-      <ul className="grid gap-2.5">
+      {tard > tot ? (
+        <p className="text-muted-foreground text-xs">
+          Elle ouvre entre <span className="text-foreground font-medium tabular-nums">{h(tot)}</span> (tout fait) et{' '}
+          <span className="text-foreground font-medium tabular-nums">{h(tard)}</span> (rien fait). Chaque chose faite l'avance.
+        </p>
+      ) : null}
+      <ul className="grid gap-3">
         {soiree.prorata.map((p) => {
           const fini = p.total === 0 || p.faites === p.total;
-          // Celle qui donne l'heure la plus tardive est celle qui retient la soirée.
-          const retient = !fini && Date.parse(p.ouverture) >= actuelle;
+          // Le compteur qui donne l'heure la plus tardive est celui qui retient la soirée.
+          const retient = !fini && ms(p.ouverture) >= actuelle;
+          const pasMin = p.total > 0 ? Math.round((ms(p.si_rien_fait) - ms(p.si_tout_fait)) / 60_000 / p.total) : 0;
+          const quoi = p.taches === 'retards' ? 'Retards rattrapés' : 'Tâches P1/P2 faites';
           return (
-            <li key={p.taches} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
+            <li key={p.taches} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1">
               <span className="flex items-baseline gap-2">
-                <span className="font-medium">{p.taches === 'retards' ? 'Retards rattrapés' : 'Tâches P1/P2 faites'}</span>
+                <span className="font-medium">{quoi}</span>
                 <span className={cn('tabular-nums', fini ? 'text-succes' : 'text-muted-foreground')}>{p.total === 0 ? 'rien à faire' : `${p.faites}/${p.total}`}</span>
               </span>
-              <span className={cn('text-right tabular-nums', retient ? 'text-avertissement font-semibold' : fini ? 'text-succes' : 'text-muted-foreground')}>{h(p.ouverture)}</span>
+              <span className={cn('text-right tabular-nums', retient ? 'text-avertissement font-semibold' : fini ? 'text-succes' : 'text-muted-foreground')}>
+                {fini ? '' : 'donne '}
+                {h(p.ouverture)}
+              </span>
               {/* La barre se remplit avec ce qui est fait : pleine, ce compteur ne retient plus rien. */}
               <span className="bg-muted col-span-2 h-1.5 overflow-hidden rounded-full" aria-hidden>
                 <span className={cn('block h-full rounded-full', fini ? 'bg-succes' : 'bg-avertissement')} style={{ width: `${p.total === 0 ? 100 : (p.faites / p.total) * 100}%` }} />
               </span>
+              {!fini && pasMin > 0 ? (
+                <span className="text-muted-foreground col-span-2 text-xs">
+                  {p.taches === 'retards' ? 'Chaque retard rattrapé' : 'Chaque tâche faite'} avance cette heure de{' '}
+                  <span className="text-foreground font-medium whitespace-nowrap">{formaterDuree(pasMin)}</span>.
+                </span>
+              ) : null}
             </li>
           );
         })}
       </ul>
-      {gainMin > 0 ? (
+      {aFaire.length > 1 ? <p className="text-muted-foreground text-xs">Les deux compteurs comptent : la soirée ouvre à la plus tardive de ces deux heures.</p> : null}
+      {actuelle > tot && reste ? (
         <p className="border-succes/30 bg-succes/5 rounded-lg border px-3 py-2">
-          {plusieurs ? 'Finis les deux' : 'Finis tout'} : la soirée ouvre à <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>, soit{' '}
-          <span className="font-semibold whitespace-nowrap">{formaterDuree(gainMin)} plus tôt</span>.
+          Il te reste {reste}. Tout fini : ouverture à <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>, soit{' '}
+          <span className="font-semibold whitespace-nowrap">{formaterDuree(Math.round((actuelle - tot) / 60_000))} plus tôt</span>.
+          {bonus ? (
+            <span className="text-muted-foreground mt-1 block text-xs">
+              Bonus : toutes les tâches P1/P2 faites avant {h(bonus.si_tout_fait)}, elle ouvre dès la dernière cochée, au plus tôt à {h(bonus.bonus_des!)}.
+            </span>
+          ) : null}
         </p>
       ) : null}
       {reportMin > 0 ? <span className="text-avertissement text-xs">Dont +{reportMin} min de report du coucher.</span> : null}
