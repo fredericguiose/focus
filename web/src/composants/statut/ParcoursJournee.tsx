@@ -47,8 +47,9 @@ function Condition({ c }: { c: ConditionParcours }) {
 /**
  * 13/12 (« c'est pas clair […] le parcours comment tu le présentes », « faut que tu lises réellement
  * les règles ») : la soirée libre au prorata (CDC §17, `ouvertureAuProrata` du moteur), dite telle
- * qu'elle est. Chaque compteur (tâches P1/P2, retards) donne une heure entre « tout fait » (l'heure
- * normale) et « rien fait » ; chaque tâche faite l'avance d'un pas égal ; la soirée ouvre à la plus
+ * qu'elle est, en objectifs (« tout fait signifierait toutes les tâches », alors que seules les P1/P2
+ * du jour et les retards comptent). Chaque objectif donne une heure entre l'heure normale (atteint)
+ * et « rien fait » ; chaque tâche faite l'avance d'un pas égal ; la soirée ouvre à la plus
  * tardive des heures des compteurs. Bonus des tâches : tout fait avant l'heure normale, elle ouvre
  * dès la dernière cochée, sans descendre sous un plancher.
  */
@@ -71,8 +72,9 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
     <div className="mt-2 grid gap-3 text-sm" data-testid="ouverture-soiree">
       {tard > tot ? (
         <p className="text-muted-foreground text-xs">
-          Elle ouvre entre <span className="text-foreground font-medium tabular-nums">{h(tot)}</span> (tout fait) et{' '}
-          <span className="text-foreground font-medium tabular-nums">{h(tard)}</span> (rien fait). Chaque chose faite l'avance.
+          {soiree.prorata.length > 1 ? 'Deux objectifs avancent' : 'Un objectif avance'} son ouverture : de{' '}
+          <span className="text-foreground font-medium tabular-nums">{h(tard)}</span> si rien n'est fait, jusqu'à{' '}
+          <span className="text-foreground font-medium tabular-nums">{h(tot)}</span> {soiree.prorata.length > 1 ? 'les deux objectifs atteints' : "l'objectif atteint"}.
         </p>
       ) : null}
       <ul className="grid gap-3">
@@ -81,7 +83,7 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
           // Le compteur qui donne l'heure la plus tardive est celui qui retient la soirée.
           const retient = !fini && ms(p.ouverture) >= actuelle;
           const pasMin = p.total > 0 ? Math.round((ms(p.si_rien_fait) - ms(p.si_tout_fait)) / 60_000 / p.total) : 0;
-          const quoi = p.taches === 'retards' ? 'Retards rattrapés' : 'Tâches P1/P2 faites';
+          const quoi = p.taches === 'retards' ? 'Objectif : rattraper tes retards' : 'Objectif : tes tâches P1/P2 du jour';
           return (
             <li key={p.taches} className="grid gap-1">
               <span className="flex items-baseline justify-between gap-3">
@@ -93,10 +95,10 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
                 <span className={cn('block h-full rounded-full', fini ? 'bg-succes' : 'bg-avertissement')} style={{ width: `${p.total === 0 ? 100 : (p.faites / p.total) * 100}%` }} />
               </span>
               {fini ? (
-                <span className="text-succes text-xs">Fini : ce compteur ne retient plus la soirée.</span>
+                <span className="text-succes text-xs">Atteint : cet objectif ne retient plus la soirée.</span>
               ) : (
                 <span className="text-muted-foreground text-xs">
-                  À ce stade, il fixe l'ouverture à{' '}
+                  À ce stade, cet objectif fixe l'ouverture à{' '}
                   <span className={cn('font-semibold tabular-nums', retient ? 'text-avertissement' : 'text-foreground')}>{h(p.ouverture)}</span>
                   {pasMin > 0 ? (
                     <>
@@ -112,10 +114,10 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
           );
         })}
       </ul>
-      {aFaire.length > 1 ? <p className="text-muted-foreground text-xs">Les deux compteurs comptent : la soirée ouvre à la plus tardive de ces deux heures.</p> : null}
+      {aFaire.length > 1 ? <p className="text-muted-foreground text-xs">Les deux objectifs comptent : la soirée ouvre à la plus tardive de ces deux heures.</p> : null}
       {actuelle > tot && reste ? (
         <p className="border-succes/30 bg-succes/5 rounded-lg border px-3 py-2">
-          Il te reste {reste}. Tout fini : ouverture à <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>, soit{' '}
+          Il te reste {reste}. {soiree.prorata.length > 1 ? 'Les deux objectifs atteints' : 'Objectif atteint'} : ouverture à <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>, soit{' '}
           <span className="font-semibold whitespace-nowrap">{formaterDuree(Math.round((actuelle - tot) / 60_000))} plus tôt</span>.
           {bonus ? (
             <span className="text-muted-foreground mt-1 block text-xs">
