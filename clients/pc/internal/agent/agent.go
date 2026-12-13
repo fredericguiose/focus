@@ -51,6 +51,7 @@ type Canal interface {
 	Taches(ctx context.Context) ([]planning.Tache, error)
 	OuvrirSession(ctx context.Context, d local.DemandeOuverture) error
 	Repondre(ctx context.Context, sessionID string, d local.DemandeReponse) error
+	FermerSession(ctx context.Context, sessionID string) error
 }
 
 // QuestionDue : question posée, pas encore expirée, sans « continue » déjà accepté.
@@ -181,6 +182,32 @@ func (a *Agent) Tour(ctx context.Context) {
 			a.poser(cq, s, h)
 		}()
 	}
+	// Recherche rapide (12/12) : un minuteur par recherche en cours, jusqu'à « J'ai fini » ou la
+	// fin du quota (« pour le minuteur c'est le client qui le gère »).
+	for _, s := range e.Sessions {
+		if s.Type != planning.TypeRecherche || s.FinAuPlusTard == nil || !t.Before(*s.FinAuPlusTard) {
+			continue
+		}
+		cle := "recherche|" + s.ID
+		dues[cle] = true
+		if a.vues[cle] {
+			continue
+		}
+		a.vues[cle] = true
+		cq, fermer := context.WithDeadline(ctx, h.Local(*s.FinAuPlusTard))
+		a.ouvertes[cle] = fermer
+		a.fond.Add(1)
+		go func() {
+			defer a.fond.Done()
+			defer func() {
+				fermer()
+				a.mu.Lock()
+				delete(a.ouvertes, cle)
+				a.mu.Unlock()
+			}()
+			a.minuter(cq, s, h)
+		}()
+	}
 	a.prevenirDuVerrou(e, t)
 	a.appliquerEcran(e)
 	a.rappelerDeDormir(e, t)
@@ -190,6 +217,30 @@ func (a *Agent) Tour(ctx context.Context) {
 			fermer()
 		}
 	}
+}
+
+// minuter : le minuteur d'une recherche rapide. Fermer la fenêtre ou cliquer « J'ai fini » ferme
+// la recherche (le reste du quota est gardé) ; la fin du temps la laisse se fermer côté API ;
+// une recherche finie ailleurs (web) annule le contexte et la fenêtre se ferme sans rien envoyer.
+func (a *Agent) minuter(ctx context.Context, s local.SessionLocale, h planning.Horloge) {
+	reste := s.FinAuPlusTard.Sub(h.Maintenant(a.maintenant()))
+	if reste <= 0 {
+		return
+	}
+	err := a.Dialogues.Patienter(ctx, "Recherche rapide : temps restant", reste, "J'ai fini")
+	if !errors.Is(err, ErrAnnule) || ctx.Err() != nil {
+		if err != nil && ctx.Err() == nil {
+			a.Journal.Error("minuteur de la recherche rapide", "erreur", err)
+		}
+		return
+	}
+	c, annuler := context.WithTimeout(context.Background(), 10*time.Second)
+	defer annuler()
+	if err := a.Canal.FermerSession(c, s.ID); err != nil {
+		a.Dialogues.Erreur("La recherche rapide n'a pas pu être fermée : " + message(err))
+		return
+	}
+	a.Journal.Info("recherche rapide finie", "session", s.ID)
 }
 
 // appliquerEcran : noir et blanc tant que le mode le demande (12/12). Réaffirmé à chaque passage

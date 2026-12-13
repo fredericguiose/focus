@@ -525,6 +525,22 @@ func (d *Demon) RafraichirMaintenant(ctx context.Context) error {
 	return nil
 }
 
+// FermerSession (12/12) : « J'ai fini » d'une recherche rapide. Ses apps se rebloquent tout de
+// suite, sans attendre le planning suivant.
+func (d *Demon) FermerSession(ctx context.Context, sessionID string) error {
+	if err := d.o.API.FermerSession(ctx, sessionID); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	delete(d.continues, sessionID)
+	d.fermees[sessionID] = true
+	d.mu.Unlock()
+	d.o.Journal.Info("session fermée", "session", sessionID)
+	d.Appliquer()
+	d.DemanderRafraichissement(ctx)
+	return nil
+}
+
 func (d *Demon) Repondre(ctx context.Context, sessionID string, r local.DemandeReponse) error {
 	if err := d.o.API.Repondre(ctx, sessionID, api.Reponse{QuestionID: r.QuestionID, Reponse: r.Reponse}); err != nil {
 		return err

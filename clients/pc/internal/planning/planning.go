@@ -51,8 +51,13 @@ type Actions struct {
 	FermerProgrammes []string `json:"fermer_programmes,omitempty"`
 }
 
+// TypeRecherche : session de recherche rapide (12/12), sans tâche ni question, sur le quota du jour.
+const TypeRecherche = "recherche_rapide"
+
 type Session struct {
-	ID        string    `json:"id"`
+	ID string `json:"id"`
+	// Type : « travail » (ou absent, API plus ancienne) ou « recherche_rapide ».
+	Type      string    `json:"type,omitempty"`
 	Tache     Tache     `json:"tache"`
 	Apps      []string  `json:"apps"`
 	Domaines  []string  `json:"domaines"`

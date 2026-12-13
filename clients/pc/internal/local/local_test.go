@@ -17,6 +17,7 @@ type fournisseurFactice struct {
 	rafraichis int
 	ouvertures []DemandeOuverture
 	reponses   map[string]DemandeReponse
+	fermees    []string
 }
 
 func (f *fournisseurFactice) Etat() Etat {
@@ -41,6 +42,11 @@ func (f *fournisseurFactice) OuvrirSession(_ context.Context, d DemandeOuverture
 
 func (f *fournisseurFactice) Repondre(_ context.Context, id string, d DemandeReponse) error {
 	f.reponses[id] = d
+	return nil
+}
+
+func (f *fournisseurFactice) FermerSession(_ context.Context, id string) error {
+	f.fermees = append(f.fermees, id)
 	return nil
 }
 
@@ -173,5 +179,18 @@ func TestGarde(t *testing.T) {
 		if w.Code != c.attendu {
 			t.Errorf("%s : %d, attendu %d", c.nom, w.Code, c.attendu)
 		}
+	}
+}
+
+func TestFermerSession(t *testing.T) {
+	f := &fournisseurFactice{reponses: map[string]DemandeReponse{}}
+	srv := httptest.NewServer(Gestionnaire(f))
+	defer srv.Close()
+	c := NouveauClient(strings.TrimPrefix(srv.URL, "http://"))
+	if err := c.FermerSession(context.Background(), "s_r1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.fermees) != 1 || f.fermees[0] != "s_r1" {
+		t.Fatalf("session fermée : %v", f.fermees)
 	}
 }

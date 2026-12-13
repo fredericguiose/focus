@@ -34,6 +34,7 @@ type canalFactice struct {
 	etat       local.Etat
 	reponses   []local.DemandeReponse
 	ouvertures []local.DemandeOuverture
+	fermees    []string
 	refus      error
 	// Refus de la première ouverture seulement (elle est quand même notée dans `ouvertures`).
 	refusUneFois error
@@ -64,6 +65,13 @@ func (c *canalFactice) Repondre(_ context.Context, _ string, d local.DemandeRepo
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.reponses = append(c.reponses, d)
+	return nil
+}
+
+func (c *canalFactice) FermerSession(_ context.Context, id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fermees = append(c.fermees, id)
 	return nil
 }
 
@@ -394,5 +402,50 @@ func TestSommeilPerdu(t *testing.T) {
 		if got := SommeilPerdu(d); got != attendu {
 			t.Errorf("SommeilPerdu(%v) = %q, attendu %q", d, got, attendu)
 		}
+	}
+}
+
+func rechercheEnCours(reste time.Duration) local.SessionLocale {
+	fin := t0.Add(reste)
+	return local.SessionLocale{Session: planning.Session{ID: "s_r1", Type: planning.TypeRecherche, Apps: []string{"youtube"}, FinAuPlusTard: &fin}}
+}
+
+func TestMinuteurDeLaRechercheRapide(t *testing.T) {
+	// 12/12 : une recherche rapide en cours fait apparaître un minuteur, une seule fois, pour le
+	// temps qui reste ; « J'ai fini » la ferme par focusd.
+	c := &canalFactice{etat: local.Etat{Maintenant: t0, SessionsPermises: true, Sessions: []local.SessionLocale{rechercheEnCours(12 * time.Minute)}}}
+	d := &dialoguesFactices{arreterPendantLAttente: true} // « J'ai fini »
+	a := nouvelAgent(c, d)
+	a.Tour(context.Background())
+	a.fond.Wait()
+	a.Tour(context.Background()) // la recherche est encore au planning : pas de second minuteur
+	a.fond.Wait()
+	d.mu.Lock()
+	attentes := slices.Clone(d.attentes)
+	d.mu.Unlock()
+	if len(attentes) != 1 || attentes[0] != 12*time.Minute {
+		t.Fatalf("minuteur attendu une fois pour 12 min : %v", attentes)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !slices.Equal(c.fermees, []string{"s_r1"}) {
+		t.Fatalf("« J'ai fini » devait fermer la recherche : %v", c.fermees)
+	}
+	if len(c.reponses) != 0 {
+		t.Errorf("aucune question pour une recherche rapide : %v", c.reponses)
+	}
+}
+
+func TestMinuteurAuBoutDuTemps(t *testing.T) {
+	// Le temps s'écoule jusqu'au bout : rien à envoyer, l'API ferme la recherche d'elle-même.
+	c := &canalFactice{etat: local.Etat{Maintenant: t0, SessionsPermises: true, Sessions: []local.SessionLocale{rechercheEnCours(3 * time.Minute)}}}
+	d := &dialoguesFactices{}
+	a := nouvelAgent(c, d)
+	a.Tour(context.Background())
+	a.fond.Wait()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.fermees) != 0 {
+		t.Fatalf("rien ne devait être fermé par l'agent : %v", c.fermees)
 	}
 }

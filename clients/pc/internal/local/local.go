@@ -70,6 +70,8 @@ type Fournisseur interface {
 	Taches(ctx context.Context) ([]planning.Tache, error)
 	OuvrirSession(ctx context.Context, d DemandeOuverture) error
 	Repondre(ctx context.Context, sessionID string, d DemandeReponse) error
+	// FermerSession (12/12) : « J'ai fini » d'une recherche rapide, depuis le minuteur de l'agent.
+	FermerSession(ctx context.Context, sessionID string) error
 	// RafraichirMaintenant relit le planning et l'applique avant de répondre (12/12 : l'extension
 	// l'appelle après avoir ouvert une session par l'API, pour ne pas attendre le prochain passage).
 	RafraichirMaintenant(ctx context.Context) error
@@ -119,6 +121,18 @@ func Gestionnaire(f Fournisseur) http.Handler {
 	})
 	mux.HandleFunc("POST /rafraichir", func(w http.ResponseWriter, r *http.Request) {
 		if err := f.RafraichirMaintenant(r.Context()); err != nil {
+			repondreErreur(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /sessions/{id}/fermer", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !identifiantValide.MatchString(id) {
+			repondreJSON(w, http.StatusBadRequest, api.Erreur{Code: "demande_invalide", Message: "Session invalide."})
+			return
+		}
+		if err := f.FermerSession(r.Context(), id); err != nil {
 			repondreErreur(w, err)
 			return
 		}
@@ -256,6 +270,10 @@ func (c *Client) Taches(ctx context.Context) ([]planning.Tache, error) {
 
 func (c *Client) OuvrirSession(ctx context.Context, d DemandeOuverture) error {
 	return c.faire(ctx, http.MethodPost, "/sessions", d, nil)
+}
+
+func (c *Client) FermerSession(ctx context.Context, sessionID string) error {
+	return c.faire(ctx, http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/fermer", struct{}{}, nil)
 }
 
 func (c *Client) Repondre(ctx context.Context, sessionID string, d DemandeReponse) error {

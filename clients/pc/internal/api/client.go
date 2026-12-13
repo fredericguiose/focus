@@ -217,6 +217,14 @@ func (c *Client) OuvrirSession(ctx context.Context, o OuvertureSession) error {
 	return c.envoyer(ctx, http.MethodPost, "/v1/sessions", o, nil)
 }
 
+// FermerSession ferme une session (12/12 : « J'ai fini » d'une recherche rapide).
+func (c *Client) FermerSession(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return errors.New("session sans identifiant")
+	}
+	return c.envoyer(ctx, http.MethodPost, "/v1/sessions/"+url.PathEscape(sessionID)+"/fermer", struct{}{}, nil)
+}
+
 func (c *Client) Repondre(ctx context.Context, sessionID string, r Reponse) error {
 	if sessionID == "" {
 		return errors.New("session sans identifiant")
