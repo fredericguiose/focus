@@ -258,6 +258,10 @@ export function juger(condition: Condition, env: Environnement): Jugement {
       ? { vrai: true, pourquoi: 'plus de coucher cette nuit (mode sous le plancher)' }
       : { vrai: false, pourquoi: 'coucher maintenu' };
   }
+  if ('engagementDu' in condition) {
+    const nom = condition.engagementDu;
+    return env.journee.engagements.includes(nom) ? { vrai: true, pourquoi: `${nom} dû aujourd'hui` } : { vrai: false, pourquoi: `${nom} retiré pour aujourd'hui` };
+  }
   if ('heure' in condition) return jugerHeure(condition.heure, env);
   if ('nombreDeTaches' in condition) {
     const { filtre, auPlus } = condition.nombreDeTaches;

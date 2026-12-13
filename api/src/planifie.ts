@@ -243,7 +243,7 @@ function etiquettesDesConditions(c: Condition, acc: Set<string>): void {
     for (const e of [...(c.nombreDeTaches.filtre.etiquettesIncluses ?? []), ...(c.nombreDeTaches.filtre.etiquettesExclues ?? [])]) acc.add(e);
   } else if ('tous' in c) c.tous.forEach((x) => etiquettesDesConditions(x, acc));
   else if ('unParmi' in c) c.unParmi.forEach((x) => etiquettesDesConditions(x, acc));
-  else etiquettesDesConditions(c.pas, acc);
+  else if ('pas' in c) etiquettesDesConditions(c.pas, acc);
 }
 
 /**

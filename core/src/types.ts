@@ -96,6 +96,12 @@ export type Condition =
   /** 12/12 : la nuit en cours est en mode « sous le plancher » (exception `sous_plancher`), depuis son entrée. */
   | 'sous_plancher'
   | { heure: { apres?: string; avant?: string; decalePar?: 'prix_du_report'; prorata?: Prorata } }
+  /**
+   * 13/12 : cet engagement est dû aujourd'hui (la routine ou une exception le prévoit). Faux quand il
+   * a été retiré pour la journée, avec sa raison : c'est la sortie honnête d'un verrou, à la place
+   * d'une tâche cochée sans l'avoir faite. YAML : `{ engagement_du: planning }`.
+   */
+  | { engagementDu: string }
   | { nombreDeTaches: { filtre: FiltreTaches; auPlus: number } }
   | { tous: Condition[] }
   | { unParmi: Condition[] }
@@ -208,12 +214,6 @@ export interface Config {
      * normalisée d'avant le 02/11).
      */
     plafondsAppsMin?: Record<string, number>;
-    /**
-     * 04/11 : app comptée au temps actif déclaré par le client PC (hooks de Claude Code), sans
-     * session à ouvrir. Compté : de chaque message à la fin de la réponse, plus `margeMin`. Les
-     * dossiers de travail sous `exemptions` (motifs avec `*`) ne comptent pas.
-     */
-    tempsActif?: { app: string; margeMin: number; exemptions: string[] };
     attentesS: number[];
     /**
      * 12/12 : nombre minimal de caractères de la raison exigée pour ouvrir une session (à la place
@@ -536,7 +536,7 @@ export interface Segment {
   actions: ActionsPc | ActionsIphone;
 }
 
-export type TypeConditionExpliquee = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher' | 'planning_du';
+export type TypeConditionExpliquee = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher' | 'engagement_du';
 
 /** Une condition d'un mode, jugée à l'instant du contexte. Libellé lisible, sans identifiant. */
 export interface ConditionExpliquee {

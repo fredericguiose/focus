@@ -133,11 +133,13 @@ function Etape({ etape, fuseau, maintenant, derniere, soiree, reportMin }: { eta
   const detaillee = etape.genre === 'mode' && etape.heureFixe === null && etape.etat !== 'franchie';
   const toutes = detaillee ? etape.etape.conditions : [];
   // Un verrou (il tient tant qu'un fait n'est pas fait) se lit par ses sorties : le fait attendu,
-  // l'heure où il tombe de lui-même, et le retrait de l'engagement s'il le lève (`planning_du`).
+  // l'heure où il tombe de lui-même, et le retrait de l'engagement s'il le lève (`engagement_du`).
   const verrou = toutes.some((c) => c.niee);
-  const retraitPossible = verrou && toutes.some((c) => c.type === 'planning_du');
+  // « Planning dû aujourd'hui » : le premier mot du libellé est le nom de l'engagement.
+  const engagementRetirable = toutes.find((c) => c.type === 'engagement_du')?.libelle.split(' ')[0] ?? '';
+  const retraitPossible = verrou && engagementRetirable !== '';
   const conditions = toutes
-    .filter((c) => c.type !== 'planning_du')
+    .filter((c) => c.type !== 'engagement_du')
     .map((c) => (verrou && c.type === 'heure' ? { ...c, libelle: c.libelle.replace(/^Avant /, 'Ou tombe de lui-même à ') } : c));
   const intro = !detaillee ? null : verrou ? "Se lève quand c'est fait :" : INTRO[etape.etape.logique];
   const seulementToujours = conditions.length > 0 && conditions.every((c) => c.type === 'toujours');
@@ -180,7 +182,7 @@ function Etape({ etape, fuseau, maintenant, derniere, soiree, reportMin }: { eta
                   <Condition key={`${c.type}-${i}`} c={c} />
                 ))}
               </ul>
-              {retraitPossible ? <span className="text-muted-foreground text-xs">Ou en retirant l'engagement Planning pour aujourd'hui, avec ta raison.</span> : null}
+              {retraitPossible ? <span className="text-muted-foreground text-xs">Ou en retirant l'engagement {engagementRetirable} pour aujourd'hui, avec ta raison.</span> : null}
             </div>
           ) : null}
         </div>

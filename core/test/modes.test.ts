@@ -19,7 +19,7 @@ const DOMAINES_NUIT = [
 ];
 
 describe('choix du mode', () => {
-  it('13/12 — planning dû : retirer l’engagement de planning pour la journée lève le verrou du matin, sans cocher', () => {
+  it('13/12 — engagement_du : retirer l’engagement de planning pour la journée lève le verrou du matin, sans cocher', () => {
     // Un engagement « planning » prouvé par l'étiquette du planning, dû le lundi ; le verrou ne tient que s'il est dû.
     const yaml = remplacer(
       remplacer(
@@ -28,7 +28,7 @@ describe('choix du mode', () => {
         'lun: { engagements: [sport, travail, planning] }',
       ),
       'quand: { pas: planning_fait }',
-      'quand: { tous: [ planning_du, { pas: planning_fait } ] }',
+      'quand: { tous: [ { engagement_du: planning }, { pas: planning_fait } ] }',
     );
     const config = lireConfig(yaml);
     const taches = faits({ taches: [planningAFaire] });
@@ -36,6 +36,8 @@ describe('choix du mode', () => {
     const retrait = { id: 'e1', demande: { type: 'retire' as const, date: '2026-11-02', engagement: 'planning' }, creeeLe: '2026-11-02T08:30:00Z', raison: 'Appel client ce matin.', pendantNuit: false };
     const libre = etat(contexte('2026-11-02T09:00:00Z', { config, faits: taches, exceptions: [retrait] }), 'pc_linux');
     expect(libre.mode).toBe('WORK');
+    // Un engagement inconnu est refusé : la condition serait toujours fausse.
+    expect(() => lireConfig(remplacer(yaml, 'engagement_du: planning', 'engagement_du: planing'))).toThrow(/engagement_du : engagement inconnu « planing » \(vouliez-vous dire « planning » \?\)/);
     // Le mardi, la routine ne prévoit pas de planning : pas de verrou non plus.
     expect(etat(contexte('2026-11-03T09:00:00Z', { config, faits: faits({ taches: [{ ...planningAFaire, echeance: '2026-11-03' }] }) }), 'pc_linux').mode).toBe('WORK');
   });

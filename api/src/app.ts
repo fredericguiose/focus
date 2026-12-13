@@ -3,7 +3,6 @@ import { moisDesEngagements } from './engagements';
 import { choisirIcone, enregistrerGroupes, groupesApps } from './preferences';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { gardeAcces, horsHoteApi } from './acces';
-import { enregistrerActivite } from './activite';
 import { actualiser } from './actualiser';
 import { aiguillage } from './aiguillage';
 import { TOUS, exigerJeton } from './auth';
@@ -63,11 +62,6 @@ export function creerApp(deps: Dependances) {
 
   app.post('/v1/accuses', appareil, async (c) =>
     c.json(await enregistrerAccuse(deps, c.env.DB, c.get('jeton'), await lireCorps(c)), 201),
-  );
-
-  // Temps actif déclaré par le client PC (04/11 : hooks de Claude Code).
-  app.post('/v1/activite', appareil, async (c) =>
-    c.json(await enregistrerActivite(deps, c.env.DB, c.get('jeton'), await lireCorps(c))),
   );
 
   app.post('/v1/evenements', appareil, async (c) =>

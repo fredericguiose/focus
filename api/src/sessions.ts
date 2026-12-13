@@ -2,7 +2,6 @@
 // et le rang des « continue » sont recalculés depuis les tables à chaque demande.
 import { RAISON_SESSION_MAX } from '../../core/src/config';
 import type { Config, Contexte, Instant, Journee, Moteur, Tache } from '../../core/src/types';
-import { cumulTempsActifS } from './activite';
 import { instructionsInvalider } from './cache';
 import { chargerConfigActive, chargerContexte, nouvelIdentifiant } from './contexte';
 import type { Dependances, JetonAuthentifie } from './env';
@@ -195,12 +194,9 @@ export async function cloturerEchues(db: D1Database, moteur: Moteur, contexte: C
   // sessions de travail ouvertes sur ce compteur.
   const enCours = ouvertes.filter((s) => s.session.type === 'travail' && ms(s.session.ouverte_le) <= t);
   const plafondsA = new Map<Compteur, number>();
-  // Temps actif déclaré (04/11) : compte sur le même plafond que les sessions de cette app.
-  const tempsActif = enCours.length > 0 ? await cumulTempsActifS(db, utilisateur, contexte.config, journee.lever, maintenant) : null;
   for (const c of new Set(enCours.map((s) => compteurA(s.session, t)))) {
     const n = enCours.filter((s) => compteurA(s.session, t) === c).length;
-    const actifS = tempsActif && tempsActif.app === c ? tempsActif.secondes : 0;
-    const resteS = plafondMin(contexte.config, c) * 60 - cumulDepuis(lues.map((x) => x.session), lever, t, c) - actifS;
+    const resteS = plafondMin(contexte.config, c) * 60 - cumulDepuis(lues.map((x) => x.session), lever, t, c);
     plafondsA.set(c, t + (resteS * 1000) / n);
   }
   // Recherche rapide (12/12) : une seule ouverte à la fois, elle finit quand le quota du jour est écoulé.
@@ -283,10 +279,6 @@ export async function cumulsSessionsS(db: D1Database, utilisateur: string, journ
   const cumuls = new Map([...compteurs].map((c) => [c, cumulDepuis(results, ms(journee.lever), maintenant.getTime(), c)]));
   // 12/12 : la recherche rapide a son propre quota, compté à part des sessions de travail.
   cumuls.set(COMPTEUR_RECHERCHE, cumulRechercheS(results, ms(journee.lever), maintenant.getTime()));
-  if (config) {
-    const actif = await cumulTempsActifS(db, utilisateur, config, journee.lever, maintenant);
-    if (actif) cumuls.set(actif.app, (cumuls.get(actif.app) ?? 0) + actif.secondes);
-  }
   return cumuls;
 }
 

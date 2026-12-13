@@ -34,7 +34,7 @@ const RE_PROGRAMME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 /** Longueur maximale d'une raison exigée par la nuit (12/12). */
 export const RAISON_NUIT_MAX = 1000;
 const CONDITIONS_SIMPLES = ['toujours', 'planning_fait', 'planning_du', 'recap_fait', 'prioritaires_faites', 'aucun_retard', 'sous_plancher'] as const;
-const CONDITIONS_COMPOSEES = ['heure', 'nombre_de_taches', 'tous', 'un_parmi', 'pas'];
+const CONDITIONS_COMPOSEES = ['heure', 'nombre_de_taches', 'engagement_du', 'tous', 'un_parmi', 'pas'];
 
 // ─── Champs élémentaires ──────────────────────────────────────────────────────
 
@@ -193,6 +193,13 @@ function lireCondition(v: unknown, chemin: Chemin, signaler: Signaler): Conditio
       const enfants = valeur.map((c, i) => lireCondition(c, [...ici, i], signaler));
       if (enfants.some((c) => c === undefined)) return undefined;
       return cle === 'tous' ? { tous: enfants as Condition[] } : { unParmi: enfants as Condition[] };
+    }
+    case 'engagement_du': {
+      if (typeof valeur !== 'string' || valeur.trim() === '') {
+        signaler(ici, "engagement_du : nom d'un engagement attendu (ex. engagement_du: planning)");
+        return undefined;
+      }
+      return { engagementDu: valeur };
     }
     case 'pas': {
       const enfant = lireCondition(valeur, ici, signaler);
@@ -378,15 +385,6 @@ const schemaConfig = z.strictObject({
     .strictObject({
       plafond_quotidien: duree.default(180),
       plafonds_apps: z.record(z.string(), duree).default({}),
-      // 04/11 : une app comptée au temps actif déclaré par le client (hooks de Claude Code),
-      // sans session à ouvrir. Facultatif.
-      temps_actif: z
-        .strictObject({
-          app: z.string(),
-          marge: duree.default(5),
-          exemptions: z.array(z.string().min(1)).default([]),
-        })
-        .optional(),
       attentes_s: z.array(entierPositif).min(1).default([0, 3, 5, 10, 15, 20]),
       // 12/12 : ouvrir une session demande d'écrire pourquoi on a besoin de l'app, à la place des
       // 10 s d'attente. Nombre minimal de caractères ; 0 (défaut) : l'API ne l'exige pas.
@@ -532,9 +530,6 @@ function normaliser(b: ConfigBrute): Config {
     sessions: {
       plafondQuotidienMin: b.sessions.plafond_quotidien,
       plafondsAppsMin: b.sessions.plafonds_apps,
-      ...(b.sessions.temps_actif
-        ? { tempsActif: { app: b.sessions.temps_actif.app, margeMin: b.sessions.temps_actif.marge, exemptions: b.sessions.temps_actif.exemptions } }
-        : {}),
       attentesS: b.sessions.attentes_s,
       raisonMin: b.sessions.raison_min,
       ...(b.sessions.recherche_rapide ? { rechercheRapide: { quotaMin: b.sessions.recherche_rapide.quota } } : {}),
@@ -594,6 +589,15 @@ function verifierIdentifiants(c: Config, signaler: Signaler): void {
   if (c.groupes.tout) signaler(['groupes', 'tout'], '« tout » est réservé (toutes les apps du catalogue)');
 }
 
+/** Engagements cités par `engagement_du` dans la condition et ses branches. */
+function engagementsCites(q: Condition): string[] {
+  if (typeof q !== 'object') return [];
+  if ('engagementDu' in q) return [q.engagementDu];
+  if ('tous' in q) return q.tous.flatMap(engagementsCites);
+  if ('unParmi' in q) return q.unParmi.flatMap(engagementsCites);
+  return 'pas' in q ? engagementsCites(q.pas) : [];
+}
+
 /** La condition (ou une de ses branches) lit-elle le mode « sous le plancher » ? */
 export function citeSousPlancher(q: Condition): boolean {
   if (q === 'sous_plancher') return true;
@@ -605,6 +609,12 @@ export function citeSousPlancher(q: Condition): boolean {
 
 function verifierSommeil(c: Config, signaler: Signaler): void {
   const s = c.sommeil;
+  // 13/12 : un engagement cité par `engagement_du` doit exister, sinon la condition serait toujours fausse.
+  for (const [nom, mode] of Object.entries(c.modes)) {
+    for (const id of engagementsCites(mode.quand)) {
+      if (!c.engagements[id]) signaler(['modes', nom, 'quand'], inconnu('engagement_du : engagement inconnu', id, Object.keys(c.engagements)));
+    }
+  }
   if (s.cibleMin <= 0) signaler(['sommeil', 'cible'], 'la cible doit être positive');
   if (s.minimumMin > s.cibleMin) signaler(['sommeil', 'minimum'], 'le minimum dépasse la cible');
   if (s.plancherNuitMin > s.minimumMin) signaler(['sommeil', 'plancher_nuit'], 'le plancher de nuit dépasse le minimum');
@@ -648,16 +658,6 @@ function verifierPlafondsApps(c: Config, signaler: Signaler): void {
   const recherche = c.sessions.rechercheRapide;
   if (recherche && (recherche.quotaMin <= 0 || recherche.quotaMin > 180)) {
     signaler(['sessions', 'recherche_rapide', 'quota'], 'le quota doit être positif, de 3 h au plus');
-  }
-  const actif = c.sessions.tempsActif;
-  if (actif) {
-    const chemin = ['sessions', 'temps_actif', 'app'];
-    if (!c.apps[actif.app]) signaler(chemin, inconnu('app inconnue', actif.app, Object.keys(c.apps)));
-    else if (c.sessions.plafondsAppsMin?.[actif.app] === undefined) signaler(chemin, `« ${actif.app} » doit avoir un plafond propre (sessions.plafonds_apps)`);
-    if (actif.margeMin <= 0) signaler(['sessions', 'temps_actif', 'marge'], 'la marge doit être positive');
-    actif.exemptions.forEach((e, i) => {
-      if (!e.startsWith('/')) signaler(['sessions', 'temps_actif', 'exemptions', i], `chemin absolu attendu (« ${e} »)`);
-    });
   }
   for (const [id, minutes] of Object.entries(c.sessions.plafondsAppsMin ?? {})) {
     const chemin = ['sessions', 'plafonds_apps', id];
@@ -847,7 +847,7 @@ const CLES_CONNUES = [
   'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim', 'conditions_en_plus', 'surcharges', 'retirer', 'routine_par_defaut',
   'calendrier', 'routine', 'du', 'au', 'todoist', 'etiquette_planning', 'etiquette_recap', 'recap_tolerance_jours',
   'prioritaires', 'etiquettes_exclues', 'prix_du_report', 'par_report', 'plafond', 'commentaire_min', 'deadline',
-  'reports_max', 'jours_minimum', 'plafond_quotidien', 'plafonds_apps', 'temps_actif', 'marge', 'exemptions', 'app', 'attentes_s', 'raison_min', 'recherche_rapide', 'quota', 'delai_nouvelle_tache',
+  'reports_max', 'jours_minimum', 'plafond_quotidien', 'plafonds_apps', 'attentes_s', 'raison_min', 'recherche_rapide', 'quota', 'delai_nouvelle_tache',
   'expiration_question_s', 'intervalle_question', 'pc', 'apres', 'avant', 'decale_par', 'prorata', 'taches', 'rien_fait',
   'plancher_bonus', 'filtre', 'au_plus',
   'priorites', 'etiquettes_incluses', 'verification', 'mesure', 'etiquette', 'synchro', 'xiaomi', 'hevy', 'google_agenda', 'agenda',
