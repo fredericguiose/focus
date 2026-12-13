@@ -107,6 +107,20 @@ function desserreParNature(contexte: Contexte, d: DemandeException): boolean {
   return reference !== undefined && minutesDe(d.heure) > reference;
 }
 
+/**
+ * 12/12 (Frédéric : « quand une raison est exiger il le faut pour le décalage d'heure et le
+ * retrait ») : changer l'heure d'un engagement obligatoire demande une raison dans les deux sens,
+ * plus tôt comme plus tard, et aussi pour donner une heure à un engagement qui n'en avait pas.
+ * Plus tôt reste un resserrement (rien d'autre n'est jugé) : seule la raison s'ajoute.
+ */
+function decaleUnObligatoire(contexte: Contexte, d: DemandeException): boolean {
+  if (d.type !== 'decale') return false;
+  const e = engagementsDuJour(contexte, d.date).find((x) => x.id === d.engagement);
+  if (!e || !e.obligatoire) return false;
+  const reference = e.heureMin ?? e.reveilMin;
+  return reference === undefined || minutesDe(d.heure) !== reference;
+}
+
 /** Les nuits dont l'exception peut changer le coucher ou le lever, à partir de la nuit courante. */
 function nuitsTouchees(courante: DateLocale, nuit: DateLocale): DateLocale[] {
   const derniere = ajouterJours(nuit, NUITS_DE_REGULARITE);
@@ -249,7 +263,8 @@ function prixMemeJour(contexte: Contexte, d: DemandeException, friction: Frictio
   if (apres.lever !== jour.lever || apres.coucherApplique !== jour.coucherApplique) {
     return refuse('ce changement déplacerait le lever ou le coucher du jour, déjà fixés');
   }
-  if (!parNature || facultatif(contexte, d)) return accepte('aucune');
+  const raisonDue = (parNature && !facultatif(contexte, d)) || decaleUnObligatoire(contexte, d);
+  if (!raisonDue) return accepte('aucune');
   const manque = raisonManquante(friction);
   return manque ? refuse(manque, 'raison', true) : accepte('raison');
 }
@@ -317,7 +332,13 @@ export function prixException(contexte: Contexte, demande: DemandeException, fri
   if (invalide) return refuse(invalide);
   if (passee) return refuse(`la nuit du ${dateCourte(nuit)} est passée`);
   if (comparaison.leverPasse) return refuse(comparaison.leverPasse);
-  if (bilan.resserre) return accepte('aucune');
+  if (bilan.resserre) {
+    // Plus strict : toujours permis. Seule exception (12/12) : l'heure d'un engagement obligatoire
+    // ne change pas sans raison, même vers plus tôt.
+    if (!decaleUnObligatoire(contexte, demande)) return accepte('aucune');
+    const manque = raisonManquante(friction);
+    return manque ? refuse(manque, 'raison', true) : accepte('raison');
+  }
 
   // Nuits à juger : celles que l'effet desserre ; à défaut (renoncer sans effet), celle de l'exception.
   const ciblees: NuitComparee[] = desserrees.length > 0 ? desserrees : [{ nuit, avant, apres, desserree: true }];

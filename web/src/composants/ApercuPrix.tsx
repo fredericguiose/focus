@@ -95,11 +95,22 @@ function Nuit({ prix, fuseau }: { prix: PrixException; fuseau: string }) {
  * jour à l'autre). Il ne dit rien de la raison à fournir : le champ de saisie s'en charge.
  * `calcul` avec un prix déjà affiché : c'est l'ancien, il s'estompe en attendant le nouveau.
  */
-export function ApercuPrix({ prix, calcul, fuseau }: { prix: PrixException | PrixException[] | null; calcul: boolean; fuseau: string }) {
+export function ApercuPrix({
+  prix,
+  calcul,
+  fuseau,
+  vide = 'L’effet sur la nuit s’affiche dès que la saisie est complète.',
+}: {
+  prix: PrixException | PrixException[] | null;
+  calcul: boolean;
+  fuseau: string;
+  /** Ce qui s'affiche tant qu'il n'y a rien à juger. */
+  vide?: string;
+}) {
   if (!prix) {
     return (
       <section aria-label="Prix du changement">
-        {calcul ? <Skeleton className="h-5 w-56" /> : <p className="text-muted-foreground text-sm">L’effet sur la nuit s’affiche dès que la saisie est complète.</p>}
+        {calcul ? <Skeleton className="h-5 w-56" /> : <p className="text-muted-foreground text-sm">{vide}</p>}
       </section>
     );
   }

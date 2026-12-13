@@ -321,6 +321,11 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   3 nov. passerait à 04:35, déjà passé ») ; `preparation` hors de 0 à 240 min.
 - **Resserrer** (coucher plus tôt, engagement ajouté ou avancé le soir, heure donnée à un
   engagement sans heure, sans effet sur la nuit en cours) : toujours permis, sans friction.
+  Seule exception (12/12, « quand une raison est exiger il le faut pour le décalage d'heure et le
+  retrait ») : changer l'heure d'un engagement **obligatoire** demande une raison dans les deux
+  sens, plus tôt comme plus tard, et aussi pour donner une heure à un engagement qui n'en avait
+  pas. Plus tôt reste un resserrement (`resserre: true`, aucun plafond jugé) : seule la raison
+  s'ajoute (`friction: raison`). Un engagement facultatif change d'heure librement.
 - **Engagement facultatif** retiré ou repoussé : libre (friction `aucune`, pas de décision de
   nuit consommée), avant comme après l'ouverture ; refusé seulement si le sommeil prévu passe sous
   `minimum` (avant l'ouverture) ou `plancher_nuit` (après).

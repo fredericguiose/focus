@@ -781,18 +781,30 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     const doublon = dejaPrevu(demande);
     if (doublon) return refus(doublon);
     let desserre = false;
+    let raisonPourDecaler = false;
     if (demande.type !== 'ajoute') {
       const e = engagementsDuJour(date, exceptions).get(demande.engagement);
       if (!e) return refus(`pas d'engagement « ${majuscule(demande.engagement)} » le ${dateCourte(date)}`);
       const prevu = e.heure ?? e.reveil;
       if (prevu !== null && t >= a(prevu)) return refus(`« ${majuscule(demande.engagement)} » était à ${versHeure(prevu)} : heure passée, engagement manqué`);
       desserre = e.obligatoire && (demande.type === 'retire' || (prevu !== null && enMinutes(demande.heure) > prevu));
+      raisonPourDecaler = decaleUnObligatoire(demande);
     }
     const nouvelle = demande.type === 'retire' ? undefined : demande.type === 'decale' ? demande.heure : (demande.heure ?? demande.reveil);
     if (nouvelle !== undefined && a(enMinutes(nouvelle)) <= t) return refus(`${nouvelle} est déjà passé`);
-    if (!desserre) return { ...base, admissible: true, friction: 'aucune', resserre: demande.type !== 'retire' };
+    if (!desserre && !raisonPourDecaler) return { ...base, admissible: true, friction: 'aucune', resserre: demande.type !== 'retire' };
     const manque = frictionManquante(friction);
-    return { ...base, admissible: manque === undefined, ...(manque ? { motifRefus: manque, frictionManquante: true } : {}), friction: 'raison', resserre: false };
+    // Plus tôt reste un resserrement : seule la raison s'ajoute.
+    return { ...base, admissible: manque === undefined, ...(manque ? { motifRefus: manque, frictionManquante: true } : {}), friction: 'raison', resserre: !desserre };
+  }
+
+  /** Comme le moteur (12/12) : l'heure d'un engagement obligatoire ne change pas sans raison, même vers plus tôt. */
+  function decaleUnObligatoire(demande: DemandeException): boolean {
+    if (demande.type !== 'decale') return false;
+    const e = engagementsDuJour(demande.date, exceptions).get(demande.engagement);
+    if (!e || !e.obligatoire) return false;
+    const prevu = e.heure ?? e.reveil;
+    return prevu === null || enMinutes(demande.heure) !== prevu;
   }
 
   /** Comme le moteur : un engagement par nom et par jour, le rajouter est refusé. */
@@ -835,7 +847,9 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       if (!e) return refus(`pas d'engagement « ${majuscule(demande.engagement)} » le ${dateCourte(demande.date)}`);
     }
     if (coucherApres <= coucherAvant && leverApres <= leverAvant) {
-      return { ...base, admissible: true, friction: 'aucune', resserre: true };
+      if (!decaleUnObligatoire(demande)) return { ...base, admissible: true, friction: 'aucune', resserre: true };
+      const manque = frictionManquante(friction);
+      return { ...base, admissible: manque === undefined, ...(manque ? { motifRefus: manque, frictionManquante: true } : {}), friction: 'raison', resserre: true };
     }
 
     const sommeil = (leverApres - coucherApres) / MINUTE;

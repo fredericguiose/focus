@@ -198,13 +198,13 @@ function ChoixEngagement({
 function aideDecalage(e: EngagementDemain, fuseau: string, duJour: boolean): string {
   if (duJour) {
     const actuelle = e.heure ? `Actuellement à ${formaterHeure(e.heure, fuseau)}. ` : '';
-    return `${actuelle}Une heure à venir. ${e.obligatoire ? 'Plus tard : une raison est demandée.' : 'Facultatif : c’est libre.'} Le lever et le coucher ne changent pas.`;
+    return `${actuelle}Une heure à venir. ${e.obligatoire ? 'Obligatoire : une raison est demandée.' : 'Facultatif : c’est libre.'} Le lever et le coucher ne changent pas.`;
   }
   if (e.sans_heure) {
-    return 'Sans heure, il ne fixe pas le réveil. Avec une heure, il fixe celui de demain (heure moins la préparation, 30 min par défaut). C’est libre : cela ne peut pas retarder le lever.';
+    return `Sans heure, il ne fixe pas le réveil. Avec une heure, il fixe celui de demain (heure moins la préparation, 30 min par défaut). ${e.obligatoire ? 'Obligatoire : une raison est demandée.' : 'Facultatif : c’est libre.'}`;
   }
   const actuelle = e.heure ? `Actuellement à ${formaterHeure(e.heure, fuseau)}. ` : '';
-  return actuelle + (e.obligatoire ? 'Plus tôt : libre. Plus tard : une raison est demandée.' : 'Facultatif : plus tôt ou plus tard, c’est libre.');
+  return actuelle + (e.obligatoire ? 'Obligatoire : plus tôt ou plus tard, une raison est demandée.' : 'Facultatif : plus tôt ou plus tard, c’est libre.');
 }
 
 /** Heure de coucher : saisie libre et raccourcis relatifs au coucher appliqué. */

@@ -79,6 +79,27 @@ describe('page Engagements : calendrier du mois', () => {
     expect(jour('mercredi 9 décembre').getByRole('button', { name: 'Sport, retiré à l’avance' })).toBeTruthy();
   });
 
+  it('changer l’heure d’un engagement obligatoire : une raison, même vers plus tôt ; la même heure ne valide rien', async () => {
+    await rendreAvecFocus(<EcranEngagements />, api());
+    fireEvent.click(jour('mercredi 9 décembre').getByRole('button', { name: 'Sport à 06:00, à venir' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Changer l’heure' }));
+    await avancer(400);
+    const fenetre = within(screen.getByRole('dialog', { name: 'Changer l’heure de Sport' }));
+    const changer = () => fenetre.getByRole<HTMLButtonElement>('button', { name: 'Changer l’heure' });
+    expect(fenetre.getByText('Obligatoire : une raison est demandée.')).toBeTruthy();
+    // L'heure actuelle est proposée : tant qu'elle n'a pas changé, il n'y a rien à valider.
+    expect(fenetre.getByText('Choisissez une autre heure.')).toBeTruthy();
+    expect(changer().disabled).toBe(true);
+    fireEvent.change(fenetre.getByLabelText('Heure'), { target: { value: '05:30' } });
+    await avancer(400);
+    expect(fenetre.getAllByText(/plus tôt$/)).toHaveLength(2);
+    expect(changer().disabled).toBe(true);
+    fireEvent.change(fenetre.getByLabelText(/Raison/), { target: { value: RAISON } });
+    fireEvent.click(changer());
+    await vider();
+    expect(jour('mercredi 9 décembre').getByRole('button', { name: 'Sport à 05:30, à venir' })).toBeTruthy();
+  });
+
   it('un engagement passé se consulte mais ne se modifie pas', async () => {
     await rendreAvecFocus(<EcranEngagements />, api());
     fireEvent.click(jour('vendredi 4 décembre').getByRole('button', { name: 'Sport à 06:00, sauté' }));

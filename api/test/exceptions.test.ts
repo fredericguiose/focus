@@ -120,7 +120,10 @@ describe('exceptions (§3.4)', () => {
   it('décaler avec une préparation : renvoyée en preparation_min', async () => {
     const r = await api.post('/v1/exceptions/prix', web, { type: 'decale', date: '2026-11-04', engagement: 'sport', heure: '05:30', preparation_min: 10 });
     expect(r.corps.demande).toEqual({ type: 'decale', date: '2026-11-04', engagement: 'sport', heure: '05:30', preparation_min: 10 });
-    expect(r.corps.prix).toMatchObject({ admissible: true, resserre: true, friction: 'aucune' });
+    // 12/12 : l'heure d'un engagement obligatoire ne change pas sans raison, même vers plus tôt.
+    expect(r.corps.prix).toMatchObject({ admissible: false, resserre: true, friction: 'raison', friction_manquante: true });
+    const avec = await api.post('/v1/exceptions/prix', web, { type: 'decale', date: '2026-11-04', engagement: 'sport', heure: '05:30', preparation_min: 10, raison: RAISON });
+    expect(avec.corps.prix).toMatchObject({ admissible: true, resserre: true, friction: 'raison' });
   });
 
   it('retirer un engagement : le lever du lendemain recule', async () => {

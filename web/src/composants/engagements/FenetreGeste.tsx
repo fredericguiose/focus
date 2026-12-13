@@ -22,6 +22,7 @@ import {
   confirmationDuGeste,
   type Geste,
   heureFacultative,
+  heureInitiale,
   joursDuGeste,
   LIBELLE_MAX,
   type Saisie,
@@ -74,7 +75,9 @@ function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catal
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
 
-  const action = actionDuGeste(geste, saisie, catalogue);
+  // Changer l'heure pour la même heure ne change rien : rien à valider.
+  const inchangee = geste.type === 'changer_heure' && saisie.heure === heureInitiale(geste, catalogue, fuseau);
+  const action = inchangee ? null : actionDuGeste(geste, saisie, catalogue);
   const reveil = geste.type === 'creer' ? reveilDe(saisie.heure, saisie.preparationMin) : null;
   const { prix, dernier, erreur: erreurPrix, calcul } = usePrix(action);
   const raisonExigee = prix?.some((p) => p.friction === 'raison') ?? false;
@@ -120,6 +123,7 @@ function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catal
           <div className="grid gap-0.5">
             <Label htmlFor="geste-heure">Heure</Label>
             {heureFacultative(geste) ? <span className="text-muted-foreground text-xs">Vide : sans heure, il ne fixe pas le réveil.</span> : null}
+            {geste.type === 'changer_heure' && geste.engagement.obligatoire ? <span className="text-muted-foreground text-xs">Obligatoire : une raison est demandée.</span> : null}
           </div>
           <Input id="geste-heure" type="time" value={saisie.heure} onChange={(e) => modifier({ heure: e.target.value })} disabled={envoi} className="w-28 shrink-0 tabular-nums" />
         </div>
@@ -162,7 +166,7 @@ function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catal
           </div>
         </>
       ) : null}
-      {erreurPrix ? null : <ApercuPrix prix={prix ?? dernier} calcul={calcul} fuseau={fuseau} />}
+      {erreurPrix ? null : <ApercuPrix prix={prix ?? dernier} calcul={calcul} fuseau={fuseau} vide={inchangee ? 'Choisissez une autre heure.' : undefined} />}
       {raisonExigee ? <FrictionNuit raison={raison} onRaison={setRaison} desactive={envoi} /> : null}
       {erreur || erreurPrix ? (
         <Alert variant="destructive">

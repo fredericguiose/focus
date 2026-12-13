@@ -248,7 +248,7 @@ describe('« Décaler le coucher » avant l’ouverture : raison seule', () => {
     });
   });
 
-  it('décaler un engagement plus tard : raison exigée ; plus tôt : libre', async () => {
+  it('décaler un engagement obligatoire : raison exigée, plus tard comme plus tôt (12/12)', async () => {
     await rendre(JOURNEE);
     const fenetre = await ouvrirDecaler();
     fireEvent.click(within(fenetre).getByRole('button', { name: /Décaler un engagement de demain/ }));
@@ -260,8 +260,11 @@ describe('« Décaler le coucher » avant l’ouverture : raison seule', () => {
 
     saisir("Nouvelle heure de l'engagement", '05:30');
     await avancer(DELAI_APERCU_MS);
-    expect(within(fenetre).queryByLabelText(/^Raison/)).toBeNull();
-    expect(within(fenetre).getByRole<HTMLButtonElement>('button', { name: 'Valider' }).disabled).toBe(false);
+    expect(within(fenetre).getByLabelText(/^Raison/)).toBeTruthy();
+    const valider = () => within(fenetre).getByRole<HTMLButtonElement>('button', { name: 'Valider' });
+    expect(valider().disabled).toBe(true);
+    saisir(/^Raison/, 'r'.repeat(50));
+    expect(valider().disabled).toBe(false);
   });
 
   it('sommeil sous le minimum : refus en rouge, sans champ raison', async () => {

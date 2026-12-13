@@ -236,14 +236,21 @@ describe('exceptions — engagements', () => {
     expect(p).toMatchObject({ admissible: false, friction: 'raison', frictionManquante: true });
   });
 
-  it('décaler : plus tard = desserrer, plus tôt = resserrer', () => {
+  it('décaler un engagement obligatoire : une raison, plus tard comme plus tôt (12/12) ; facultatif, libre', () => {
     const tard = prixException(contexte(AVANT_OUVERTURE), { type: 'decale', date: '2026-11-03', engagement: 'travail', heure: '06:50' }, MOTIF);
     expect(tard).toMatchObject({ admissible: true, friction: 'raison', resserre: false, leverApres: '2026-11-03T05:50:00Z', coucherApres: '2026-11-02T21:50:00Z' });
     // Le lever ne dépasse jamais le réveil libre (07:00).
     const tresTard = prixException(contexte(AVANT_OUVERTURE), { type: 'decale', date: '2026-11-03', engagement: 'travail', heure: '07:30' }, MOTIF);
     expect(tresTard.leverApres).toBe('2026-11-03T06:00:00Z');
-    const tot = prixException(contexte(APRES_OUVERTURE), { type: 'decale', date: '2026-11-04', engagement: 'sport', heure: '05:30' });
-    expect(tot).toMatchObject({ admissible: true, friction: 'aucune', resserre: true, leverApres: '2026-11-04T04:00:00Z' }); // réveil 05:00
+    const tot = { type: 'decale' as const, date: '2026-11-04', engagement: 'sport', heure: '05:30' };
+    expect(prixException(contexte(APRES_OUVERTURE), tot)).toMatchObject({ admissible: false, friction: 'raison', frictionManquante: true });
+    // Plus tôt reste un resserrement : seule la raison s'ajoute.
+    expect(prixException(contexte(APRES_OUVERTURE), tot, MOTIF)).toMatchObject({ admissible: true, friction: 'raison', resserre: true, leverApres: '2026-11-04T04:00:00Z' }); // réveil 05:00
+    // La même heure : rien ne change, rien n'est demandé.
+    expect(prixException(contexte(APRES_OUVERTURE), { ...tot, heure: '06:00' })).toMatchObject({ admissible: true, friction: 'aucune' });
+    // Facultatif : plus tôt reste libre.
+    const libre = lireConfig(remplacer(EXEMPLE, 'sport: { heure: "06:00", preparation: 30, verification: { mesure: seance } }', 'sport: { heure: "06:00", preparation: 30, obligatoire: false, verification: { mesure: seance } }'));
+    expect(prixException({ ...contexte(APRES_OUVERTURE), config: libre }, tot)).toMatchObject({ admissible: true, friction: 'aucune' });
   });
 });
 
@@ -503,10 +510,11 @@ describe('exceptions — changer un engagement le jour même (02/12)', () => {
     expect(prixException(contexte('2026-11-04T05:30:00Z'), travail, MOTIF).motifRefus).toBe('« Travail » était à 06:30 : heure passée, engagement manqué');
   });
 
-  it('décaler : plus tard = raison, plus tôt = libre ; une nouvelle heure passée est refusée', () => {
+  it('décaler : une raison, plus tard comme plus tôt (12/12) ; une nouvelle heure passée est refusée', () => {
     expect(prixException(contexte(LEVE), decaleSport('18:00'), MOTIF)).toMatchObject({ admissible: true, friction: 'raison' });
     expect(prixException(contexte(LEVE), decaleSport('18:00'))).toMatchObject({ admissible: false, frictionManquante: true });
-    expect(prixException(contexte(LEVE), decaleSport('05:50'))).toMatchObject({ admissible: true, friction: 'aucune', resserre: true });
+    expect(prixException(contexte(LEVE), decaleSport('05:50'))).toMatchObject({ admissible: false, friction: 'raison', frictionManquante: true });
+    expect(prixException(contexte(LEVE), decaleSport('05:50'), MOTIF)).toMatchObject({ admissible: true, friction: 'raison' });
     expect(prixException(contexte(LEVE), decaleSport('05:35')).motifRefus).toBe('05:35 est déjà passé');
   });
 
