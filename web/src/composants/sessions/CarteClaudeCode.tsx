@@ -18,7 +18,7 @@ function Semaine({ usage }: { usage: UsageClaudeCode }) {
       {usage.jours.map((j, i) => {
         const avenir = j.date > usage.aujourdhui;
         return (
-          <li key={j.date} className="grid gap-1 text-center" title={`${formaterDateCourte(j.date)} : ${formaterDuree(j.minutes)}, ${j.messages} messages`}>
+          <li key={j.date} className="grid gap-1 text-center" title={`${formaterDateCourte(j.date)} : ${formaterDuree(j.minutes)}`}>
             <span className={cn('text-xs tabular-nums', j.minutes > 0 ? 'font-medium' : 'text-muted-foreground')}>{avenir ? '' : j.minutes > 0 ? formaterDuree(j.minutes) : '—'}</span>
             <span className="bg-muted/50 flex h-20 items-end overflow-hidden rounded-md">
               <span className={cn('w-full rounded-md', j.date === usage.aujourdhui ? 'bg-primary' : 'bg-primary/50')} style={{ height: `${(j.minutes / max) * 100}%` }} />
@@ -118,9 +118,7 @@ export function CarteClaudeCode() {
           <span className="text-3xl font-semibold tracking-tight tabular-nums" data-testid="usage-total">
             {formaterDuree(usage.total_min)}
           </span>
-          <span className="text-muted-foreground text-sm">
-            {vide ? 'aucune activité reçue du PC' : `${usage.messages} ${usage.messages > 1 ? 'messages écrits' : 'message écrit'}`}
-          </span>
+          {vide ? <span className="text-muted-foreground text-sm">aucune activité reçue du PC</span> : null}
         </div>
         {vide ? null : (
           <>
