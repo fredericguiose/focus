@@ -87,10 +87,9 @@ describe('parcours de la journée (rendu)', () => {
     // 13/12 : la soirée dit son heure une fois, à droite, puis ce qui la fait avancer.
     const soiree = screen.getByTestId('ouverture-soiree');
     expect(soiree.closest('li')?.textContent).toContain('Soirée libreOuvre à 19:50');
-    expect(soiree.textContent).toContain('Un objectif avance son ouverture : de 21:00 si rien n\'est fait, jusqu\'à 18:30 l\'objectif atteint.');
-    expect(soiree.textContent).toContain('Objectif : tes tâches P1/P2 du jour1/3À ce stade, cet objectif fixe l\'ouverture à 19:50. Chaque tâche faite avance cette heure de 50 min.');
-    expect(soiree.textContent).toContain('Il te reste 2 tâches P1/P2. Objectif atteint : ouverture à 18:30, soit 1 h 20 plus tôt.');
-    expect(soiree.textContent).toContain('Bonus : toutes les tâches P1/P2 faites avant 18:30, elle ouvre dès la dernière cochée, au plus tôt à 16:00.');
+    expect(soiree.textContent).toContain('Tâches P1/P2 du jour1/3−50 min par tâche19:50');
+    expect(soiree.textContent).toContain('Objectif atteint : 18:30, soit 1 h 20 plus tôt.');
+    expect(soiree.textContent).toContain('Bonus : tâches P1/P2 finies avant 18:30, elle ouvre dès la dernière cochée (au plus tôt 16:00).');
     expect(soiree.textContent).toContain('Dont +20 min de report du coucher.');
     expect(screen.queryByText(/Pas encore/)).toBeNull();
     expect(screen.getByText(/Coucher 21:30/)).toBeTruthy();

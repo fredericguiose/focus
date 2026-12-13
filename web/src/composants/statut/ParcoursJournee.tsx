@@ -57,88 +57,43 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
   const h = (t: number | string) => formaterHeure(typeof t === 'string' ? t : new Date(t).toISOString(), fuseau);
   const ms = Date.parse;
   const tot = Math.max(...soiree.prorata.map((p) => ms(p.si_tout_fait)));
-  const tard = Math.max(...soiree.prorata.map((p) => ms(p.si_rien_fait)));
   const actuelle = ms(soiree.ouverture);
-  const aFaire = soiree.prorata.filter((p) => p.total > 0 && p.faites < p.total);
-  // « tes 2 tâches P1/P2 et tes 4 retards » : ce qu'il reste, nommé, plutôt que « les deux ».
-  const reste = aFaire
-    .map((p) => {
-      const n = p.total - p.faites;
-      return p.taches === 'retards' ? `${n} retard${n > 1 ? 's' : ''}` : `${n} tâche${n > 1 ? 's' : ''} P1/P2`;
-    })
-    .join(' et ');
+  const plusieurs = soiree.prorata.length > 1;
   const bonus = soiree.prorata.find((p) => p.bonus_des !== null && ms(p.bonus_des) < ms(p.si_tout_fait) && p.faites < p.total);
   return (
-    <div className="mt-2 grid gap-3 text-sm" data-testid="ouverture-soiree">
-      {tard > tot ? (
-        <p className="text-muted-foreground text-xs">
-          {soiree.prorata.length > 1 ? 'Deux objectifs avancent' : 'Un objectif avance'} son ouverture : de{' '}
-          <span className="text-foreground font-medium tabular-nums">{h(tard)}</span> si rien n'est fait, jusqu'à{' '}
-          <span className="text-foreground font-medium tabular-nums">{h(tot)}</span> {soiree.prorata.length > 1 ? 'les deux objectifs atteints' : "l'objectif atteint"}.
-        </p>
-      ) : null}
-      <ul className="grid gap-3">
+    <div className="mt-2 grid gap-2.5 text-sm" data-testid="ouverture-soiree">
+      <ul className="grid gap-2.5">
         {soiree.prorata.map((p) => {
           const fini = p.total === 0 || p.faites === p.total;
-          // Le compteur qui donne l'heure la plus tardive est celui qui retient la soirée.
+          // L'objectif qui donne l'heure la plus tardive est celui qui retient la soirée : son heure est en couleur.
           const retient = !fini && ms(p.ouverture) >= actuelle;
           const pasMin = p.total > 0 ? Math.round((ms(p.si_rien_fait) - ms(p.si_tout_fait)) / 60_000 / p.total) : 0;
-          // Si cet objectif seul était atteint : l'ouverture resterait à l'heure du plus tardif des autres.
-          const autres = soiree.prorata.length > 1 ? Math.max(...soiree.prorata.filter((x) => x !== p).map((x) => ms(x.ouverture))) : null;
-          const seul = Math.max(ms(p.si_tout_fait), autres ?? 0);
-          const quoi = p.taches === 'retards' ? 'Objectif : rattraper tes retards' : 'Objectif : tes tâches P1/P2 du jour';
           return (
-            <li key={p.taches} className="grid gap-1">
-              <span className="flex items-baseline justify-between gap-3">
-                <span className="font-medium">{quoi}</span>
-                <span className={cn('font-semibold tabular-nums', fini ? 'text-succes' : 'text-foreground')}>{p.total === 0 ? 'rien à faire' : `${p.faites}/${p.total}`}</span>
+            <li key={p.taches} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1">
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-medium">{p.taches === 'retards' ? 'Retards à rattraper' : 'Tâches P1/P2 du jour'}</span>
+                <span className={cn('font-semibold tabular-nums', fini && 'text-succes')}>{p.total === 0 ? 'aucun' : `${p.faites}/${p.total}`}</span>
+                {!fini && pasMin > 0 ? (
+                  <span className="text-muted-foreground text-xs whitespace-nowrap">
+                    −{formaterDuree(pasMin)} par {p.taches === 'retards' ? 'retard' : 'tâche'}
+                  </span>
+                ) : null}
               </span>
-              {/* La barre se remplit avec ce qui est fait : pleine, ce compteur ne retient plus rien. */}
-              <span className="bg-muted h-1.5 overflow-hidden rounded-full" aria-hidden>
+              <span className={cn('text-right font-semibold tabular-nums', retient ? 'text-avertissement' : fini ? 'text-succes' : 'text-muted-foreground')}>{h(p.ouverture)}</span>
+              {/* La barre se remplit avec ce qui est fait. */}
+              <span className="bg-muted col-span-2 h-1.5 overflow-hidden rounded-full" aria-hidden>
                 <span className={cn('block h-full rounded-full', fini ? 'bg-succes' : 'bg-avertissement')} style={{ width: `${p.total === 0 ? 100 : (p.faites / p.total) * 100}%` }} />
               </span>
-              {fini ? (
-                <span className="text-succes text-xs">Atteint : cet objectif ne retient plus la soirée.</span>
-              ) : (
-                <span className="text-muted-foreground text-xs">
-                  À ce stade, cet objectif fixe l'ouverture à{' '}
-                  <span className={cn('font-semibold tabular-nums', retient ? 'text-avertissement' : 'text-foreground')}>{h(p.ouverture)}</span>
-                  {pasMin > 0 ? (
-                    <>
-                      . {p.taches === 'retards' ? 'Chaque retard rattrapé' : 'Chaque tâche faite'} avance cette heure de{' '}
-                      <span className="text-foreground font-medium whitespace-nowrap">{formaterDuree(pasMin)}</span>.
-                    </>
-                  ) : (
-                    '.'
-                  )}
-                  {/* Les objectifs ne se partagent pas le temps : chacun a toute la plage, le plus en retard décide. */}
-                  {autres !== null ? (
-                    <span className="block">
-                      {seul >= actuelle ? (
-                        <>L'atteindre seul ne change rien : l'autre objectif retient la soirée à {h(seul)}.</>
-                      ) : (
-                        <>
-                          L'atteindre seul : ouverture à <span className="text-foreground font-medium tabular-nums">{h(seul)}</span>.
-                        </>
-                      )}
-                    </span>
-                  ) : null}
-                </span>
-              )}
             </li>
           );
         })}
       </ul>
-      {aFaire.length > 1 ? <p className="text-muted-foreground text-xs">Les deux objectifs ne se partagent pas le temps : chacun a sa propre heure, et la soirée ouvre à la plus tardive des deux. Il faut avancer les deux.</p> : null}
-      {actuelle > tot && reste ? (
-        <p className="border-succes/30 bg-succes/5 rounded-lg border px-3 py-2">
-          Il te reste {reste}. {soiree.prorata.length > 1 ? 'Les deux objectifs atteints' : 'Objectif atteint'} : ouverture à <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>, soit{' '}
-          <span className="font-semibold whitespace-nowrap">{formaterDuree(Math.round((actuelle - tot) / 60_000))} plus tôt</span>.
-          {bonus ? (
-            <span className="text-muted-foreground mt-1 block text-xs">
-              Bonus : toutes les tâches P1/P2 faites avant {h(bonus.si_tout_fait)}, elle ouvre dès la dernière cochée, au plus tôt à {h(bonus.bonus_des!)}.
-            </span>
-          ) : null}
+      {actuelle > tot ? (
+        <p className="text-muted-foreground text-xs">
+          {plusieurs ? 'La plus tardive des deux heures compte. Les deux objectifs atteints' : 'Objectif atteint'} :{' '}
+          <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>, soit{' '}
+          <span className="text-foreground font-medium whitespace-nowrap">{formaterDuree(Math.round((actuelle - tot) / 60_000))} plus tôt</span>.
+          {bonus ? ` Bonus : tâches P1/P2 finies avant ${h(bonus.si_tout_fait)}, elle ouvre dès la dernière cochée (au plus tôt ${h(bonus.bonus_des!)}).` : ''}
         </p>
       ) : null}
       {reportMin > 0 ? <span className="text-avertissement text-xs">Dont +{reportMin} min de report du coucher.</span> : null}
