@@ -1,6 +1,6 @@
 import { CalendarClock } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { Bar, ComposedChart, ReferenceArea, Scatter, XAxis, YAxis } from 'recharts';
+import { Area, Bar, ComposedChart, ReferenceArea, Scatter, XAxis, YAxis } from 'recharts';
 
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { type ChartConfig, ChartContainer, ChartTooltip } from '@/components/ui/chart';
@@ -30,7 +30,7 @@ interface Mots {
 const MOTS_LEVERS: Mots = { borne: 'limite', unite: 'jour' };
 const MOTS_COUCHERS: Mots = { borne: 'repère', unite: 'nuit' };
 
-type Entree = { prevu: string; mesure: string | null; ecart_min: number | null; ignore?: 'decalage_horaire'; fuseau?: string };
+type Entree = { prevu: string; mesure: string | null; ecart_min: number | null; ignore?: 'decalage_horaire'; fuseau?: string; bande?: { bas_min: number; haut_min: number } | null };
 type Amplitude = RegulariteLevers['amplitude'];
 
 /** « Paris » pour Europe/Paris, « Cayenne » pour America/Cayenne. */
@@ -122,6 +122,8 @@ export interface ColonneRegularite {
   ignoree: boolean;
   /** Mesure comptée hors de la bande de régularité. */
   horsBande: boolean;
+  /** Bande de ce jour-là (7 jours glissants) ; null sans assez de mesures, absente d'une API plus ancienne. */
+  bandeDuJour?: Bande | null;
   /** Pas encore mesurable (le lever d'aujourd'hui avant qu'il ait lieu). */
   attendu: boolean;
   /** Phrase complète (lecteurs d'écran). */
@@ -167,12 +169,18 @@ function colonne(cle: DateLocale, e: Entree, fuseauJournee: string, pivot: strin
     ecartMin: e.mesure === null ? null : e.ecart_min,
     ignoree: e.mesure !== null && e.ignore === 'decalage_horaire',
     horsBande: false,
+    ...(e.bande === undefined ? {} : { bandeDuJour: e.bande ? { bas: e.bande.bas_min, haut: e.bande.haut_min } : null }),
   };
 }
 
 /** Marque les mesures comptées hors de la bande. */
 function avecBande(colonnes: ColonneRegularite[], limiteMin: number): { colonnes: ColonneRegularite[]; bande: Bande | null } {
   const bande = bandeDeRegularite(colonnes, limiteMin);
+  // 13/12 : quand l'API donne une bande par jour (la zone qui dérive), chaque mesure se juge à la sienne.
+  if (colonnes.some((c) => c.bandeDuJour !== undefined)) {
+    const horsDeLaSienne = (c: ColonneRegularite) => !!c.bandeDuJour && c.mesureY !== null && !c.ignoree && (c.mesureY < c.bandeDuJour.bas - 0.5 || c.mesureY > c.bandeDuJour.haut + 0.5);
+    return { colonnes: colonnes.map((c) => ({ ...c, horsBande: horsDeLaSienne(c) })), bande };
+  }
   if (!bande) return { colonnes, bande };
   const hors = (c: ColonneRegularite) => c.mesureY !== null && !c.ignoree && (c.mesureY < bande.bas - 0.5 || c.mesureY > bande.haut + 0.5);
   return { colonnes: colonnes.map((c) => ({ ...c, horsBande: hors(c) })), bande };
@@ -210,6 +218,7 @@ const heureDuPivot = (minutes: number, pivotMin: number) => {
 export function axeDesHeures(colonnes: ColonneRegularite[], bande: Bande | null): { domaine: [number, number]; graduations: number[] } {
   const valeurs = colonnes.flatMap((c) => [c.prevuY, ...(c.mesureY === null ? [] : [c.mesureY])]);
   if (bande) valeurs.push(bande.bas, bande.haut);
+  for (const c of colonnes) if (c.bandeDuJour) valeurs.push(c.bandeDuJour.bas, c.bandeDuJour.haut);
   const bas = Math.floor((Math.min(...valeurs) - 15) / 60) * 60;
   const haut = Math.ceil((Math.max(...valeurs) + 15) / 60) * 60;
   const pas = haut - bas > 6 * 60 ? 120 : 60;
@@ -310,8 +319,11 @@ function Graphique({
   mot: string;
 }) {
   const { domaine, graduations } = axeDesHeures(colonnes, bande);
+  // Une bande par jour : la zone se dessine en courbe et montre la dérive ; sinon la bande plate.
+  const zone = colonnes.some((c) => c.bandeDuJour !== undefined);
   const donnees = colonnes.map((c) => ({
     ...c,
+    zone: c.bandeDuJour ? ([c.bandeDuJour.bas, c.bandeDuJour.haut] as [number, number]) : null,
     // Fil du prévu au mesuré (barre de plage) ; rien sans mesure.
     fil: c.mesureY === null ? null : ([Math.min(c.prevuY, c.mesureY), Math.max(c.prevuY, c.mesureY)] as [number, number]),
   }));
@@ -334,7 +346,11 @@ function Graphique({
             fontSize={11}
             allowDataOverflow
           />
-          {bande ? <ReferenceArea y1={bande.bas} y2={bande.haut} fill="var(--sommeil-nuit)" fillOpacity={0.1} stroke="none" ifOverflow="hidden" /> : null}
+          {zone ? (
+            <Area dataKey="zone" type="monotone" connectNulls fill="var(--sommeil-nuit)" fillOpacity={0.12} stroke="var(--sommeil-nuit)" strokeOpacity={0.35} strokeWidth={1} isAnimationActive={false} activeDot={false} dot={false} />
+          ) : bande ? (
+            <ReferenceArea y1={bande.bas} y2={bande.haut} fill="var(--sommeil-nuit)" fillOpacity={0.1} stroke="none" ifOverflow="hidden" />
+          ) : null}
           <ChartTooltip
             cursor={{ stroke: 'var(--border)', strokeWidth: 1 }}
             content={({ active, payload }) => {
@@ -351,7 +367,7 @@ function Graphique({
         items={[
           { cle: 'mesure', marque: <span className="size-2 rounded-full" style={{ background: 'var(--sommeil-nuit)' }} />, texte: mot },
           { cle: 'prevu', marque: <span className="border-muted-foreground w-3 rounded-full border-t-2" />, texte: 'prévu' },
-          ...(bande ? [{ cle: 'bande', marque: <span className="h-2.5 w-3 rounded-[2px]" style={{ background: 'color-mix(in oklab, var(--sommeil-nuit) 18%, transparent)' }} />, texte: 'bande de régularité' }] : []),
+          ...(bande || zone ? [{ cle: 'bande', marque: <span className="h-2.5 w-3 rounded-[2px]" style={{ background: 'color-mix(in oklab, var(--sommeil-nuit) 18%, transparent)' }} />, texte: zone ? 'zone de régularité (7 jours glissants)' : 'bande de régularité' }] : []),
           ...(ignorees ? [{ cle: 'voyage', marque: <span className="border-muted-foreground size-2 rounded-full border-[1.5px]" />, texte: 'non compté' }] : []),
         ]}
       />

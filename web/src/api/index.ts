@@ -36,6 +36,7 @@ export function creerApi(jeton: string | null): ApiFocus {
         scenario: scenarioDemande(),
         etiquettesManquantes: etiquettesManquantesDemandees(),
         arrets: arretsDemandes(),
+        zone: new URLSearchParams(window.location.search).has('zone'),
         // Règles de nuit du 12/12 : montrées dans la démonstration, sauf `?nuit=0` (règles du 02/12).
         nuit: new URLSearchParams(window.location.search).get('nuit') !== '0',
         // Recherche rapide (12/12) : montrée dans la démonstration, avec le quota de 20 min.

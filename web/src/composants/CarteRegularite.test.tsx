@@ -216,3 +216,19 @@ describe('carte « Régularité » : rendu', () => {
     expect(colonnes.map((c) => c.mesureY)).toEqual([674, 674, 674, 640]);
   });
 });
+
+describe('13/12 — zone de régularité : une bande par jour', () => {
+  it('chaque mesure se juge à la bande de son jour ; la légende dit « 7 jours glissants »', async () => {
+    const api = creerApiSimulee({ fuseau: 'Europe/Paris', zone: true });
+    const s = await api.statut();
+    const { colonnes } = colonnesCouchers(s.couchers!, 'Europe/Paris');
+    expect(colonnes.filter((c) => c.bandeDuJour).length).toBeGreaterThan(3);
+    for (const c of colonnes) {
+      const hors = !!c.bandeDuJour && c.mesureY !== null && !c.ignoree && (c.mesureY < c.bandeDuJour.bas - 0.5 || c.mesureY > c.bandeDuJour.haut + 0.5);
+      expect(c.horsBande).toBe(hors);
+    }
+    render(<CarteRegularite statut={s} />);
+    expect(screen.getByText('zone de régularité (7 jours glissants)')).toBeTruthy();
+  });
+});
+

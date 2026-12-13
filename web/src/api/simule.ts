@@ -196,6 +196,8 @@ export interface OptionsSimulation {
   etiquettesManquantes?: string[];
   /** Arrêts de Focus cette semaine (`?arrets=1`) : l'alerte s'affiche, avec une nuit coupée et un arrêt sans trace. */
   arrets?: boolean;
+  /** Régularité : une bande par jour, qui dérive vers plus tard (la zone du 13/12). */
+  zone?: boolean;
   /** Groupes d'apps de départ (défaut : un groupe « Claude »). */
   groupes?: GroupeApps[];
   /** Recherche rapide (`sessions.recherche_rapide` de la configuration) : quota de 20 min par jour. */
@@ -1255,6 +1257,23 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     return { aujourdhui, engagements_verifies: liste, sautes_semaine: sautes };
   }
 
+  /**
+   * Démonstration de la zone : la bande de chaque jour est centrée sur les mesures vues jusque-là
+   * (le journal fictif n'a que 7 jours) et glisse de 20 min par jour vers plus tard.
+   */
+  function avecZone<T extends { limite_min: number }>(journal: T, cle: 'jours' | 'nuits', pivot: HeureLocale): T {
+    if (!options.zone) return journal;
+    const lignes = (journal as unknown as Record<string, { date?: DateLocale; nuit?: DateLocale; mesure: string | null }[]>)[cle]!;
+    const minutes: number[] = [];
+    const avec = lignes.map((l, i) => {
+      if (l.mesure !== null) minutes.push((Date.parse(l.mesure) - instantLocal((l.date ?? l.nuit)!, pivot, fuseau)) / MINUTE);
+      if (minutes.length < 2) return { ...l, bande: null };
+      const milieu = (Math.min(...minutes) + Math.max(...minutes)) / 2 + i * 20;
+      return { ...l, bande: { bas_min: Math.round(milieu - journal.limite_min / 2), haut_min: Math.round(milieu + journal.limite_min / 2) } };
+    });
+    return { ...journal, [cle]: avec };
+  }
+
   /** Journal des levers fictif : prévu = lever simulé, mesuré = prévu + écart fictif (aujourd'hui, une fois passé). */
   function leversFictifs(t: number, aujourdhui: DateLocale): RegulariteLevers {
     const jours = ECARTS_LEVERS_FICTIFS.map((ecart, i) => {
@@ -1425,8 +1444,8 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
           sieste_tardive: tardive && t < coucherDuJour ? { fin: tardive.fin, coucher: j.coucherApplique } : null,
           sommeil_mesure: { derniere_synchro: versInstant(t - 20 * MINUTE), erreur: null },
           objectif_sommeil_min: CIBLE_MIN,
-          levers: leversFictifs(t, j.date),
-          couchers: couchersFictifs(j.date),
+          levers: avecZone(leversFictifs(t, j.date), 'jours', '00:00'),
+          couchers: avecZone(couchersFictifs(j.date), 'nuits', '12:00'),
           phase: phaseA(t),
           actions: actionsA(t),
           engagements_du_jour: engagementsDuJourVue(t),

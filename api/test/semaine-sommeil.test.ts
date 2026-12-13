@@ -38,6 +38,15 @@ describe('semaine passée du sommeil', () => {
     expect(r.corps.levers.jours[2].mesure).toBe('2026-10-28T04:10:00Z');
     expect(r.corps.couchers.nuits.map((n: { nuit: string }) => n.nuit)).toEqual(['2026-10-25', '2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31']);
     expect(r.corps.couchers.nuits[2].mesure).toBe('2026-10-27T21:00:00Z');
+    // 13/12 : chaque nuit a sa bande, centrée sur les mesures des 7 nuits qui finissent avec elle.
+    // Endormi à 22:00 le 27 (600 min après midi) puis à 21:30 le 29 (570) : milieu 585 à partir du 29.
+    const demi = r.corps.couchers.limite_min / 2;
+    expect(r.corps.couchers.nuits[2].bande).toBeNull();
+    expect(r.corps.couchers.nuits[4].bande).toEqual({ bas_min: 585 - demi, haut_min: 585 + demi });
+    expect(r.corps.couchers.nuits[6].bande).toEqual({ bas_min: 585 - demi, haut_min: 585 + demi });
+    // Levers : 05:10 le 28 (310 min) et 06:10 le 30 (370) à Paris.
+    expect(r.corps.levers.jours[2].bande).toBeNull();
+    expect(r.corps.levers.jours[4].bande).toEqual({ bas_min: 340 - r.corps.levers.limite_min / 2, haut_min: 340 + r.corps.levers.limite_min / 2 });
   });
 
   it('refuse un jour qui n’est pas un lundi, la semaine en cours et une semaine trop ancienne', async () => {

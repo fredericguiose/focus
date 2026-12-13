@@ -362,8 +362,32 @@ export async function prevusFiges(db: D1Database, utilisateur: string, depuisNui
   };
 }
 
+/** Jours de mesures que regarde la bande d'un jour : lui et les 6 d'avant. */
+const JOURS_DE_LA_BANDE = 7;
+/** Journal à demander pour donner sa bande à chacun des 7 jours affichés. */
+export const JOURS_POUR_LES_BANDES = JOURS_DU_JOURNAL_DES_LEVERS + JOURS_DE_LA_BANDE - 1;
+
+/**
+ * 13/12 (« elle est différente chaque jour et bouge chaque jour ») : la bande de régularité d'un
+ * jour, large du repère, centrée entre la mesure la plus tôt et la plus tard des 7 jours qui
+ * finissent ce jour-là. En minutes depuis le pivot du jour (minuit pour un lever, midi pour un
+ * endormissement) ; null sous 2 mesures comptées. `large` : le journal sur 13 jours.
+ */
+function bandesParJour(large: { cle: string; fuseau: string; mesure: string | null; ignore?: unknown }[], pivotMin: number, limiteMin: number) {
+  const minutes = large.map((x) => (x.mesure === null || x.ignore ? null : (ms(x.mesure) - debutJourLocal(x.cle, x.fuseau).getTime()) / 60_000 - pivotMin));
+  const bandes = new Map<string, { bas_min: number; haut_min: number }>();
+  large.forEach((x, i) => {
+    const fenetre = minutes.slice(Math.max(0, i - JOURS_DE_LA_BANDE + 1), i + 1).filter((m): m is number => m !== null);
+    if (fenetre.length < 2) return;
+    const milieu = (Math.min(...fenetre) + Math.max(...fenetre)) / 2;
+    bandes.set(x.cle, { bas_min: Math.round(milieu - limiteMin / 2), haut_min: Math.round(milieu + limiteMin / 2) });
+  });
+  return bandes;
+}
+
 /** Journal des couchers (§3.1), affichage seul : par nuit, coucher prévu et endormissement mesuré ; amplitude face au repère. */
-export function vueCouchers(j: JournalDesCouchers) {
+export function vueCouchers(j: JournalDesCouchers, large?: JournalDesCouchers) {
+  const bandes = large ? bandesParJour(large.nuits.map((x) => ({ cle: x.nuit, fuseau: x.fuseau, mesure: x.mesure, ignore: x.ignore })), 12 * 60, j.limiteMin) : null;
   return {
     nuits: j.nuits.map((x) => ({
       nuit: x.nuit,
@@ -373,6 +397,7 @@ export function vueCouchers(j: JournalDesCouchers) {
       mesure: x.mesure,
       ecart_min: x.ecartMin,
       ...(x.ignore ? { ignore: x.ignore } : {}),
+      ...(bandes ? { bande: bandes.get(x.nuit) ?? null } : {}),
     })),
     amplitude: j.amplitude
       ? { plus_tot: j.amplitude.plusTot, plus_tard: j.amplitude.plusTard, ecart_min: j.amplitude.ecartMin, mesures: j.amplitude.mesures }
@@ -382,7 +407,8 @@ export function vueCouchers(j: JournalDesCouchers) {
 }
 
 /** Journal des levers (§3.1) : par jour, prévu et mesuré (`ignore` : décalage horaire) ; amplitude des mesurés comptés face à la limite. */
-export function vueLevers(j: JournalDesLevers) {
+export function vueLevers(j: JournalDesLevers, large?: JournalDesLevers) {
+  const bandes = large ? bandesParJour(large.jours.map((x) => ({ cle: x.date, fuseau: x.fuseau, mesure: x.mesure, ignore: x.ignore })), 0, j.limiteMin) : null;
   return {
     jours: j.jours.map((x) => ({
       date: x.date,
@@ -392,6 +418,7 @@ export function vueLevers(j: JournalDesLevers) {
       mesure: x.mesure,
       ecart_min: x.ecartMin,
       ...(x.ignore ? { ignore: x.ignore } : {}),
+      ...(bandes ? { bande: bandes.get(x.date) ?? null } : {}),
     })),
     amplitude: j.amplitude
       ? { plus_tot: j.amplitude.plusTot, plus_tard: j.amplitude.plusTard, ecart_min: j.amplitude.ecartMin, mesures: j.amplitude.mesures }
@@ -530,8 +557,11 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     sieste_tardive: siesteTardive(journee, aujourdhui, maintenant),
     objectif_sommeil_min: config.sommeil.cibleMin,
     sommeil_mesure: synchro,
-    levers: vueLevers(deps.moteur.journalDesLevers(contexte, journee.date, figes.levers)),
-    couchers: vueCouchers(deps.moteur.journalDesCouchers(contexte, journee.date, lues.endormissements, figes.couchers)),
+    levers: vueLevers(deps.moteur.journalDesLevers(contexte, journee.date, figes.levers), deps.moteur.journalDesLevers(contexte, journee.date, figes.levers, JOURS_POUR_LES_BANDES)),
+    couchers: vueCouchers(
+      deps.moteur.journalDesCouchers(contexte, journee.date, lues.endormissements, figes.couchers),
+      deps.moteur.journalDesCouchers(contexte, journee.date, lues.endormissements, figes.couchers, JOURS_POUR_LES_BANDES),
+    ),
     ...engagementsVerifies(deps.moteur, contexte, seances, jourCivil, suivi),
     seances_mesurees: synchroSeances,
     agenda,
@@ -778,7 +808,10 @@ export async function semaineDeSommeil(deps: Dependances, db: D1Database, jeton:
     precedente: compte(ajouterJours(debut, -7)),
     nuits: nuitsDeLaSemaine(debut, lues.nuits),
     siestes_du_dimanche_min: siestesDuDimanche.minutes,
-    levers: vueLevers(deps.moteur.journalDesLevers(contexte, fin, figes.levers)),
-    couchers: vueCouchers(deps.moteur.journalDesCouchers(contexte, fin, lues.endormissements, figes.couchers)),
+    levers: vueLevers(deps.moteur.journalDesLevers(contexte, fin, figes.levers), deps.moteur.journalDesLevers(contexte, fin, figes.levers, JOURS_POUR_LES_BANDES)),
+    couchers: vueCouchers(
+      deps.moteur.journalDesCouchers(contexte, fin, lues.endormissements, figes.couchers),
+      deps.moteur.journalDesCouchers(contexte, fin, lues.endormissements, figes.couchers, JOURS_POUR_LES_BANDES),
+    ),
   };
 }

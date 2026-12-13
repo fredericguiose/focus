@@ -243,6 +243,12 @@ export interface Sieste {
 
 /** Lever d'un jour : prévu (plan de la veille au soir) et mesuré par la montre. */
 export interface LeverDuJour {
+  /**
+   * 13/12 : bande de régularité de ce jour, en minutes depuis le pivot (minuit pour un lever, midi
+   * pour un endormissement) : large du repère, centrée sur les mesures des 7 jours qui finissent ce
+   * jour-là. null sous 2 mesures ; absente d'une API plus ancienne (une seule bande pour la période).
+   */
+  bande?: { bas_min: number; haut_min: number } | null;
   date: DateLocale;
   /** Fuseau de la routine de ce jour, dans lequel lire ses heures (voyage) ; absent d'une API plus ancienne. */
   fuseau?: string;
@@ -269,6 +275,12 @@ export interface RegulariteLevers {
 
 /** Coucher d'une nuit : prévu (plan au coucher) et endormissement mesuré par la montre. */
 export interface CoucherDeLaNuit {
+  /**
+   * 13/12 : bande de régularité de ce jour, en minutes depuis le pivot (minuit pour un lever, midi
+   * pour un endormissement) : large du repère, centrée sur les mesures des 7 jours qui finissent ce
+   * jour-là. null sous 2 mesures ; absente d'une API plus ancienne (une seule bande pour la période).
+   */
+  bande?: { bas_min: number; haut_min: number } | null;
   /** Date du soir. */
   nuit: DateLocale;
   /** Fuseau de la routine du soir, dans lequel lire ses heures (voyage) ; absent d'une API plus ancienne. */
