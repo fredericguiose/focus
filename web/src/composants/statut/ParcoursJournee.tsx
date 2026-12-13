@@ -61,7 +61,7 @@ function Report({ minutes }: { minutes: number }) {
  * 13/12 (« c'est pas clair », « faut que tu lises réellement les règles », « beaucoup trop de
  * texte ») : la soirée libre au prorata (CDC §17, `ouvertureAuProrata` du moteur). Une ligne par
  * objectif (tâches P1/P2 du jour, retards) : où il en est, le pas gagné par chose faite, le prix du
- * report s'il le subit (dit une seule fois, sur la ligne de l'objectif qu'il retarde), et l'heure qu'il donne (en couleur : celui qui fixe la soirée). L'heure de la
+ * report n'y figure pas (il retarde la soirée : il est dans l'en-tête, à côté de son heure), et l'heure qu'il donne (en couleur : celui qui fixe la soirée). L'heure de la
  * soirée n'est dite qu'une fois, dans l'en-tête, avec l'heure la plus tôt atteignable.
  */
 function OuvertureSoiree({ soiree, fuseau }: { soiree: SoireeStatut; fuseau: string }) {
@@ -77,7 +77,6 @@ function OuvertureSoiree({ soiree, fuseau }: { soiree: SoireeStatut; fuseau: str
           // L'objectif qui donne l'heure la plus tardive est celui qui fixe la soirée : son heure est en couleur.
           const fixe = !fini && ms(p.ouverture) >= actuelle;
           const pasMin = p.total > 0 ? Math.round((ms(p.si_rien_fait) - ms(p.si_tout_fait)) / 60_000 / p.total) : 0;
-          const report = p.report_min ?? 0;
           const pas = `−${formaterDuree(pasMin)} par ${p.taches === 'retards' ? 'retard' : 'tâche'}`;
           return (
             <li key={p.taches} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1">
@@ -85,20 +84,10 @@ function OuvertureSoiree({ soiree, fuseau }: { soiree: SoireeStatut; fuseau: str
                 <span className="font-medium">{p.taches === 'retards' ? 'Retards à rattraper' : 'Tâches P1/P2 du jour'}</span>
                 <span className={cn('font-semibold tabular-nums', fini && 'text-succes')}>{p.total === 0 ? 'aucun' : `${p.faites}/${p.total}`}</span>
                 {/* Au téléphone, le pas passe sous le nom : à droite, il écraserait la ligne. */}
-                {(!fini && pasMin > 0) || report > 0 ? (
-                  <span className="text-muted-foreground flex w-full items-center gap-2 text-xs sm:hidden">
-                    {!fini && pasMin > 0 ? pas : null}
-                    {report > 0 ? <Report minutes={report} /> : null}
-                  </span>
-                ) : null}
+                {!fini && pasMin > 0 ? <span className="text-muted-foreground w-full text-xs sm:hidden">{pas}</span> : null}
               </span>
               <span className="flex items-center justify-end gap-2 text-right">
                 {!fini && pasMin > 0 ? <span className="text-muted-foreground hidden text-xs whitespace-nowrap sm:inline">{pas}</span> : null}
-                {report > 0 ? (
-                  <span className="hidden sm:inline-flex">
-                    <Report minutes={report} />
-                  </span>
-                ) : null}
                 <span className={cn('font-semibold tabular-nums', fixe ? 'text-avertissement' : fini ? 'text-succes' : 'text-muted-foreground')}>{h(p.ouverture)}</span>
               </span>
               {/* La barre se remplit avec ce qui est fait. */}
@@ -147,7 +136,7 @@ function Pastille({ etape }: { etape: EtapeJour }) {
   );
 }
 
-function Etape({ etape, fuseau, maintenant, derniere, soiree }: { etape: EtapeJour; fuseau: string; maintenant: number; derniere: boolean; soiree: SoireeStatut | undefined }) {
+function Etape({ etape, fuseau, maintenant, derniere, soiree, reportMin }: { etape: EtapeJour; fuseau: string; maintenant: number; derniere: boolean; soiree: SoireeStatut | undefined; reportMin: number }) {
   const active = etape.etat === 'active';
   const heure = etape.genre === 'repere' ? etape.heure : etape.heureFixe;
   const nom = etape.genre === 'repere' ? etape.libelle : etape.etape.nom || infoMode(etape.etape.mode).libelle;
@@ -192,9 +181,13 @@ function Etape({ etape, fuseau, maintenant, derniere, soiree }: { etape: EtapeJo
             </span>
             {heureAffichee ? (
               <span className="grid justify-items-end text-sm font-semibold tabular-nums">
-                <span>
-                  {etape.genre === 'mode' && etape.cle === 'NIGHT_LOCK' ? 'Coucher ' : ouverture ? 'Ouvre à ' : ''}
-                  {formaterHeureRelative(heureAffichee, fuseau, maintenant)}
+                <span className="flex items-center gap-2">
+                  {/* Le prix du report retarde la soirée : il se lit à côté de son heure, pas sur un objectif. */}
+                  {ouverture && reportMin > 0 ? <Report minutes={reportMin} /> : null}
+                  <span>
+                    {etape.genre === 'mode' && etape.cle === 'NIGHT_LOCK' ? 'Coucher ' : ouverture ? 'Ouvre à ' : ''}
+                    {formaterHeureRelative(heureAffichee, fuseau, maintenant)}
+                  </span>
                 </span>
                 {auPlusTot ? <span className="text-succes text-xs font-medium">au plus tôt {formaterHeure(auPlusTot, fuseau)}</span> : null}
               </span>
@@ -238,7 +231,7 @@ export function ParcoursJournee({ statut, maintenant }: { statut: ReponseStatut;
         {etapes ? (
           <ol aria-label="Parcours de la journée">
             {etapes.map((e, i) => (
-              <Etape key={`${e.cle}-${i}`} etape={e} fuseau={statut.journee.fuseau} maintenant={maintenant} derniere={i === etapes.length - 1} soiree={statut.soiree} />
+              <Etape key={`${e.cle}-${i}`} etape={e} fuseau={statut.journee.fuseau} maintenant={maintenant} derniere={i === etapes.length - 1} soiree={statut.soiree} reportMin={statut.journee.prixDuReportMin} />
             ))}
           </ol>
         ) : (
