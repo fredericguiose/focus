@@ -100,9 +100,8 @@ function Etape({ etape, fuseau, maintenant, derniere }: { etape: EtapeJour; fuse
               </span>
             ) : null}
           </div>
-          {seulementToujours ? (
-            <p className="text-muted-foreground mt-1 text-sm">Par défaut, quand aucun autre mode ne s'applique.</p>
-          ) : conditions.length > 0 ? (
+          {/* Le mode par défaut n'a rien à dire de plus que son nom (13/12). */}
+          {seulementToujours ? null : conditions.length > 0 ? (
             <div className="mt-1.5 grid gap-1.5 text-sm">
               {intro ? <span className="text-muted-foreground text-xs">{intro}</span> : null}
               <ul className="grid gap-1.5">

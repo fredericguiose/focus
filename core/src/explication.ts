@@ -127,7 +127,7 @@ function detailProrata(p: Prorata, env: Environnement): string {
   const a = avancement(env.config, env.faits, env.journee.date, lireInstant(env.journee.lever), p.taches);
   const quoi = p.taches === 'retards' ? 'retards' : `tâches ${prioritesLisibles(env.config)}`;
   if (a.total === 0) return `aucune ${p.taches === 'retards' ? 'tâche en retard' : `tâche ${prioritesLisibles(env.config)}`} : heure normale`;
-  return `${a.faites}/${a.total} ${quoi} faites`;
+  return `${a.faites}/${a.total} ${quoi} ${p.taches === 'retards' ? 'rattrapés' : 'faites'}`;
 }
 
 // ─── Feuilles ─────────────────────────────────────────────────────────────────
@@ -348,18 +348,24 @@ function modesInternes(contexte: Contexte, appareil: string, journee: Journee, i
 }
 
 function versExplique({ explique, feuilles }: ModeInterne): ModeExplique {
-  return {
-    ...explique,
-    // Toujours le fait positif : `vraie` est son état réel, `niee` dit qu'il joue à l'envers.
-    conditions: feuilles.map((f) => ({
-      type: f.type,
-      libelle: f.libelle,
-      vraie: f.nie ? !f.vraie : f.vraie,
-      detail: f.detail,
-      a: f.aPositif === null ? null : ecrireInstant(f.aPositif),
-      niee: f.nie,
-    }) satisfies ConditionExpliquee),
-  };
+  // Toujours le fait positif : `vraie` est son état réel, `niee` dit qu'il joue à l'envers.
+  const conditions = feuilles.map((f) => ({
+    type: f.type,
+    libelle: f.libelle,
+    vraie: f.nie ? !f.vraie : f.vraie,
+    detail: f.detail,
+    a: f.aPositif === null ? null : ecrireInstant(f.aPositif),
+    niee: f.nie,
+  }) satisfies ConditionExpliquee);
+  // 13/12 (« Pourquoi ça se répète ») : deux ouvertures au prorata (tâches, retards) qui tombent à
+  // la même heure sont une seule ligne à l'écran, avec leurs deux avancements.
+  const fusionnees: ConditionExpliquee[] = [];
+  for (const c of conditions) {
+    const meme = c.type === 'heure' ? fusionnees.find((x) => x.type === 'heure' && x.libelle === c.libelle && x.vraie === c.vraie && x.niee === c.niee && x.a === c.a) : undefined;
+    if (!meme) fusionnees.push(c);
+    else if (c.detail && c.detail !== meme.detail) meme.detail = meme.detail ? `${meme.detail} · ${c.detail}` : c.detail;
+  }
+  return { ...explique, conditions: fusionnees };
 }
 
 export function expliquer(contexte: Contexte, appareil: string): ModeExplique[] {
