@@ -1,4 +1,4 @@
-import { AlarmClock, Route } from 'lucide-react';
+import { AlarmClock, Route, Zap } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -68,19 +68,18 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
           // L'objectif qui donne l'heure la plus tardive est celui qui retient la soirée : son heure est en couleur.
           const retient = !fini && ms(p.ouverture) >= actuelle;
           const pasMin = p.total > 0 ? Math.round((ms(p.si_rien_fait) - ms(p.si_tout_fait)) / 60_000 / p.total) : 0;
+          const pas = `−${formaterDuree(pasMin)} par ${p.taches === 'retards' ? 'retard' : 'tâche'}`;
           return (
             <li key={p.taches} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1">
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-medium">{p.taches === 'retards' ? 'Retards à rattraper' : 'Tâches P1/P2 du jour'}</span>
                 <span className={cn('font-semibold tabular-nums', fini && 'text-succes')}>{p.total === 0 ? 'aucun' : `${p.faites}/${p.total}`}</span>
+                {/* Au téléphone, le pas passe sous le nom : à droite, il écraserait la ligne. */}
+                {!fini && pasMin > 0 ? <span className="text-muted-foreground w-full text-xs sm:hidden">{pas}</span> : null}
               </span>
               {/* Le pas est à côté de l'heure qu'il fait reculer. */}
               <span className="flex items-baseline justify-end gap-2 text-right">
-                {!fini && pasMin > 0 ? (
-                  <span className="text-muted-foreground text-xs whitespace-nowrap">
-                    −{formaterDuree(pasMin)} par {p.taches === 'retards' ? 'retard' : 'tâche'}
-                  </span>
-                ) : null}
+                {!fini && pasMin > 0 ? <span className="text-muted-foreground hidden text-xs whitespace-nowrap sm:inline">{pas}</span> : null}
                 <span className={cn('font-semibold tabular-nums', retient ? 'text-avertissement' : fini ? 'text-succes' : 'text-muted-foreground')}>{h(p.ouverture)}</span>
               </span>
               {/* La barre se remplit avec ce qui est fait. */}
@@ -93,10 +92,17 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
       </ul>
       {actuelle > tot ? (
         <p className="text-muted-foreground text-xs">
-          {plusieurs ? 'La plus tardive des deux heures compte. Les deux objectifs atteints' : 'Objectif atteint'} :{' '}
-          <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>, soit{' '}
-          <span className="text-foreground font-medium whitespace-nowrap">{formaterDuree(Math.round((actuelle - tot) / 60_000))} plus tôt</span>.
-          {bonus ? ` Bonus : tâches P1/P2 finies avant ${h(bonus.si_tout_fait)}, elle ouvre dès la dernière cochée (au plus tôt ${h(bonus.bonus_des!)}).` : ''}
+          {plusieurs ? 'La plus tardive compte. Les deux atteints' : 'Objectif atteint'} :{' '}
+          <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>{' '}
+          <span className="whitespace-nowrap">(−{formaterDuree(Math.round((actuelle - tot) / 60_000))})</span>.
+        </p>
+      ) : null}
+      {bonus ? (
+        <p className="border-succes/30 bg-succes/5 flex items-center gap-1.5 justify-self-start rounded-lg border px-2.5 py-1 text-xs sm:rounded-full" data-testid="bonus-soiree">
+          <Zap className="text-succes size-3.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-medium">Bonus</span> : tâches finies avant {h(bonus.si_tout_fait)}, ouverture immédiate (dès {h(bonus.bonus_des!)})
+          </span>
         </p>
       ) : null}
       {reportMin > 0 ? <span className="text-avertissement text-xs">Dont +{reportMin} min de report du coucher.</span> : null}
