@@ -22,6 +22,16 @@ type Planning struct {
 	Segments         []Segment `json:"segments"`
 	Sessions         []Session `json:"sessions"`
 	Raison           string    `json:"raison"`
+	// SansCoucher (12/12) : le coucher de la nuit est levé (mode « sous le plancher »). Absent sinon.
+	SansCoucher *SansCoucher `json:"sans_coucher,omitempty"`
+}
+
+// SansCoucher : depuis quand le coucher est levé, l'heure à laquelle il était prévu (le sommeil
+// perdu se compte depuis elle) et le lever, où le mode finit de toute façon.
+type SansCoucher struct {
+	Depuis       time.Time `json:"depuis"`
+	CoucherPrevu time.Time `json:"coucher_prevu"`
+	Jusqua       time.Time `json:"jusqua"`
 }
 
 type Segment struct {
@@ -36,6 +46,9 @@ type Actions struct {
 	BloquerDomaines          []string `json:"bloquer_domaines"`
 	VerrouillerSession       bool     `json:"verrouiller_session"`
 	FermerComptesHorsTravail bool     `json:"fermer_comptes_hors_travail"`
+	// 12/12, absents d'un planning dont le mode ne les demande pas.
+	NoirEtBlanc      bool     `json:"noir_et_blanc,omitempty"`
+	FermerProgrammes []string `json:"fermer_programmes,omitempty"`
 }
 
 type Session struct {

@@ -527,3 +527,57 @@ func TestRafraichirParDefaut(t *testing.T) {
 		t.Fatalf("Rafraichir = %v, attendu 5s (option explicite)", d.o.Rafraichir)
 	}
 }
+
+// fermeurFactice note ce que le démon demande de fermer.
+type fermeurFactice struct{ demandes [][]string }
+
+func (f *fermeurFactice) Fermer(noms []string) (int, error) {
+	f.demandes = append(f.demandes, slices.Clone(noms))
+	return len(noms), nil
+}
+
+func TestModeSansCoucher(t *testing.T) {
+	// 12/12 : le segment du mode « sous le plancher » demande l'écran en noir et blanc et la
+	// fermeture de Spotify ; le planning dit depuis quand le coucher est levé.
+	b := nouveauBanc(t, "")
+	f := &fermeurFactice{}
+	b.d.o.Programmes = f
+	b.api.planning = []byte(strings.Replace(string(b.api.planning),
+		`"mode": "WORK",
+      "sessions": "autorisees",
+      "actions": { "bloquer_domaines": ["chatgpt.com", "chat.openai.com", "youtube.com", "www.youtube.com"],
+                   "verrouiller_session": false, "fermer_comptes_hors_travail": true } },`,
+		`"mode": "SHORT_NIGHT",
+      "sessions": "autorisees",
+      "actions": { "bloquer_domaines": ["open.spotify.com"], "verrouiller_session": false, "fermer_comptes_hors_travail": false,
+                   "noir_et_blanc": true, "fermer_programmes": ["com.spotify.Client"] } },`, 1))
+	b.api.planning = []byte(strings.Replace(string(b.api.planning), `"raison": "WORK`,
+		`"sans_coucher": { "depuis": "2026-11-03T20:40:00Z", "coucher_prevu": "2026-11-03T20:30:00Z", "jusqua": "2026-11-03T23:30:00Z" },
+  "raison": "SHORT_NIGHT`, 1))
+	if !strings.Contains(string(b.api.planning), "SHORT_NIGHT") || !strings.Contains(string(b.api.planning), "sans_coucher") {
+		t.Fatal("le planning d'essai n'a pas été modifié")
+	}
+	if err := b.d.Rafraichir(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b.d.Appliquer()
+	if len(f.demandes) == 0 || !slices.Equal(f.demandes[len(f.demandes)-1], []string{"com.spotify.Client"}) {
+		t.Fatalf("programmes à fermer : %v", f.demandes)
+	}
+	if got := b.bloques(t); !slices.Equal(got, []string{"open.spotify.com"}) {
+		t.Errorf("domaines bloqués : %v", got)
+	}
+	e := b.d.Etat()
+	if e.Mode != "SHORT_NIGHT" || !e.NoirEtBlanc || e.SansCoucher == nil || !e.SansCoucher.CoucherPrevu.Equal(time.Date(2026, 11, 3, 20, 30, 0, 0, time.UTC)) {
+		t.Fatalf("état local : %+v", e)
+	}
+	// Segment suivant (nuit, 23:30) : plus rien à fermer, plus de noir et blanc, plus de rappel.
+	b.horloge.avancer(3 * time.Hour)
+	b.d.Appliquer()
+	if dernier := f.demandes[len(f.demandes)-1]; len(dernier) != 0 {
+		t.Errorf("programmes encore demandés après le mode : %v", dernier)
+	}
+	if e := b.d.Etat(); e.NoirEtBlanc || e.SansCoucher != nil {
+		t.Errorf("état local après le mode : %+v", e)
+	}
+}

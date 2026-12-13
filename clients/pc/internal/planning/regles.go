@@ -36,6 +36,9 @@ type Etat struct {
 	FermerComptes    bool
 	ComptesDeTravail []string
 	SessionsValides  []string
+	// 12/12 : écran en noir et blanc (appliqué par l'agent) et programmes à fermer (par focusd).
+	NoirEtBlanc bool
+	Programmes  []string
 }
 
 // SegmentEnVigueur renvoie le segment qui contient l'instant (début inclus, fin exclue).
@@ -90,6 +93,8 @@ func Evaluer(p *Planning, t time.Time, continues map[string]string) Etat {
 	e.Segment = seg
 	e.Verrouiller = seg.Actions.VerrouillerSession
 	e.FermerComptes = seg.Actions.FermerComptesHorsTravail
+	e.NoirEtBlanc = seg.Actions.NoirEtBlanc
+	e.Programmes = slices.Clone(seg.Actions.FermerProgrammes)
 
 	liberes := map[string]bool{}
 	if SessionsPermises(seg) {

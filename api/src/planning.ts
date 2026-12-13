@@ -40,6 +40,8 @@ export interface Planning {
   segments: Segment[];
   sessions: VueSession[];
   raison: string;
+  /** 12/12 : présent seulement quand le coucher de la nuit est levé (mode « sous le plancher »). */
+  sans_coucher?: { depuis: string; coucher_prevu: string; jusqua: string };
 }
 
 export function construirePlanning(p: {
@@ -50,7 +52,10 @@ export function construirePlanning(p: {
   segments: Segment[];
   sessions: VueSession[];
   raison: string;
+  /** 12/12 : la journée en cours, pour dire au client que le coucher de la nuit est levé. */
+  journee?: Journee;
 }): Planning {
+  const j = p.journee;
   return {
     version: VERSION_FORMAT_PLANNING,
     appareil: p.appareil,
@@ -62,6 +67,11 @@ export function construirePlanning(p: {
     segments: p.segments.map(({ debut, fin, mode, sessions, actions }) => ({ debut, fin, mode, sessions, actions })),
     sessions: p.sessions,
     raison: p.raison,
+    // 12/12 : mode « sous le plancher » en cours. Le client PC rappelle d'aller dormir et compte
+    // le sommeil perdu depuis le coucher prévu ; au lever, le mode finit de toute façon.
+    ...(j?.sousPlancherDepuis !== undefined && ms(j.sousPlancherDepuis) <= p.maintenant.getTime()
+      ? { sans_coucher: { depuis: j.sousPlancherDepuis, coucher_prevu: j.coucherPrevu, jusqua: j.leverSuivant } }
+      : {}),
   };
 }
 
@@ -130,7 +140,7 @@ async function calculerPlanning(deps: Dependances, db: D1Database, jeton: JetonA
   const segments = deps.moteur.planifier(contexte, jeton.nom, HORIZON_H);
   const etat = deps.moteur.etat(contexte, jeton.nom);
   const sessions = await sessionsOuvertes(db, deps.moteur, jeton.utilisateur, contexte, maintenant, jeton.nom);
-  return construirePlanning({ appareil: jeton.nom, config: contexte.config, version, maintenant, segments, sessions, raison: etat.raison });
+  return construirePlanning({ appareil: jeton.nom, config: contexte.config, version, maintenant, segments, sessions, raison: etat.raison, journee: etat.journee });
 }
 
 function vueJournee(j: Journee) {

@@ -19,6 +19,7 @@ import (
 	"github.com/fredericguiose/focus/clients/pc/internal/agent"
 	"github.com/fredericguiose/focus/clients/pc/internal/config"
 	"github.com/fredericguiose/focus/clients/pc/internal/dialogues"
+	"github.com/fredericguiose/focus/clients/pc/internal/ecran"
 	"github.com/fredericguiose/focus/clients/pc/internal/local"
 )
 
@@ -46,6 +47,12 @@ func main() {
 		Canal:     local.NouveauClient(*adresse),
 		Dialogues: dialogues.Zenity{Journal: j},
 		Journal:   j,
+	}
+	// 12/12 : écran en noir et blanc quand le mode le demande (GNOME : loupe d'accessibilité).
+	if e, connu := ecran.Session(); connu {
+		a.Ecran = e
+	} else {
+		j.Info("écran en noir et blanc : pas de réglage connu pour ce bureau, l'effet sera ignoré")
 	}
 	ctx, arreter := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer arreter()

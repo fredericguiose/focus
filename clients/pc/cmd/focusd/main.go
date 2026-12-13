@@ -29,6 +29,7 @@ import (
 	"github.com/fredericguiose/focus/clients/pc/internal/hosts"
 	"github.com/fredericguiose/focus/clients/pc/internal/local"
 	"github.com/fredericguiose/focus/clients/pc/internal/pouls"
+	"github.com/fredericguiose/focus/clients/pc/internal/programmes"
 	"github.com/fredericguiose/focus/clients/pc/internal/verrou"
 	"github.com/kardianos/service"
 )
@@ -240,7 +241,9 @@ func construire(o options) (*demon.Demon, *config.Config, *slog.Logger, func(), 
 	if o.sansEffet {
 		opts.Verrou = &verrou.SansEffet{Journal: j}
 		opts.Comptes = &comptes.SansEffet{Journal: j}
+		opts.Programmes = &programmes.SansEffet{Journal: j}
 	} else {
+		opts.Programmes = programmes.Systeme(j)
 		v, err := verrou.Systeme(j, func(r verrou.Reconnexion) { d.Reconnexion(r) })
 		if err != nil {
 			return nil, nil, nil, nil, fmt.Errorf("verrou : %w", err)

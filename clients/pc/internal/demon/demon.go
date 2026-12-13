@@ -16,6 +16,7 @@ import (
 	"github.com/fredericguiose/focus/clients/pc/internal/local"
 	"github.com/fredericguiose/focus/clients/pc/internal/planning"
 	"github.com/fredericguiose/focus/clients/pc/internal/pouls"
+	"github.com/fredericguiose/focus/clients/pc/internal/programmes"
 	"github.com/fredericguiose/focus/clients/pc/internal/verrou"
 )
 
@@ -37,6 +38,8 @@ type Options struct {
 	ViderDNS    func() error
 	Verrou      verrou.Verrou
 	Comptes     comptes.Gestionnaire
+	// Programmes (12/12) : ferme les programmes que le mode interdit ; nil : rien n'est fermé.
+	Programmes programmes.Fermeur
 	// SansEffet : n'envoie pas d'accusés (aucun verrou n'est réellement posé).
 	SansEffet   bool
 	Journal     *slog.Logger
@@ -210,6 +213,15 @@ func (d *Demon) Appliquer() {
 	d.signaler("verrou", errV)
 	errC := d.o.Comptes.Appliquer(e.FermerComptes, e.ComptesDeTravail)
 	d.signaler("comptes", errC)
+	// 12/12 : programmes que le mode ferme (la musique pendant le mode sous le plancher), à chaque
+	// passage tant qu'il dure : relancés, ils sont refermés.
+	if d.o.Programmes != nil {
+		fermes, errP := d.o.Programmes.Fermer(e.Programmes)
+		d.signaler("programmes", errP)
+		if fermes > 0 {
+			d.o.Journal.Info("programmes fermés", "programmes", e.Programmes, "processus", fermes)
+		}
+	}
 
 	if e.Segment == nil {
 		return
@@ -450,6 +462,12 @@ func (d *Demon) Etat() local.Etat {
 	seg := planning.SegmentEnVigueur(d.plan, t)
 	if seg != nil {
 		e.Mode = seg.Mode
+		e.NoirEtBlanc = seg.Actions.NoirEtBlanc
+	}
+	// Le coucher levé vaut jusqu'au lever : un planning gardé hors ligne ne le rappelle pas au-delà.
+	if sc := d.plan.SansCoucher; sc != nil && t.Before(sc.Jusqua) {
+		copie := *sc
+		e.SansCoucher = &copie
 	}
 	e.SessionsPermises = planning.SessionsPermises(seg)
 	if seg == nil || !seg.Actions.VerrouillerSession {

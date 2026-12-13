@@ -43,6 +43,10 @@ type Etat struct {
 	// (04/11 : préavis de l'agent à −15 et −5 min). ProchainMode : son mode.
 	ProchainVerrou *time.Time `json:"prochain_verrou,omitempty"`
 	ProchainMode   string     `json:"prochain_mode,omitempty"`
+	// NoirEtBlanc (12/12) : le mode en vigueur demande l'écran en noir et blanc ; l'agent l'applique.
+	NoirEtBlanc bool `json:"noir_et_blanc"`
+	// SansCoucher (12/12) : le coucher de la nuit est levé ; l'agent rappelle d'aller dormir.
+	SansCoucher *planning.SansCoucher `json:"sans_coucher,omitempty"`
 }
 
 // RaisonMax : longueur maximale d'une raison d'ouverture, celle que l'API accepte.

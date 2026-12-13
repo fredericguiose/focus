@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"slices"
@@ -303,5 +304,95 @@ func TestPreavisAgentLanceTard(t *testing.T) {
 	a.Tour(context.Background())
 	if len(d.preavis) != 1 {
 		t.Fatalf("un seul préavis attendu : %v", d.preavis)
+	}
+}
+
+// ecranFactice note chaque appel : true = noir et blanc, false = couleurs.
+type ecranFactice struct {
+	appels []bool
+	err    error
+}
+
+func (e *ecranFactice) Appliquer(gris bool) error {
+	e.appels = append(e.appels, gris)
+	return e.err
+}
+
+func TestEcranNoirEtBlancTantQueLeModeDure(t *testing.T) {
+	// 12/12 : le mode sans coucher demande l'écran en noir et blanc ; à sa sortie, les couleurs
+	// reviennent une fois.
+	c := &canalFactice{etat: local.Etat{Maintenant: t0}}
+	a := nouvelAgent(c, &dialoguesFactices{})
+	e := &ecranFactice{}
+	a.Ecran = e
+	changer := func(gris bool) {
+		c.mu.Lock()
+		c.etat.NoirEtBlanc = gris
+		c.mu.Unlock()
+	}
+	a.Tour(context.Background()) // agent lancé hors du mode : un passage pour rendre un écran laissé gris
+	a.Tour(context.Background()) // puis plus rien
+	changer(true)
+	a.Tour(context.Background())
+	a.Tour(context.Background()) // réaffirmé à chaque passage pendant le mode
+	changer(false)
+	a.Tour(context.Background())
+	a.Tour(context.Background())
+	if got := e.appels; !slices.Equal(got, []bool{false, true, true, false}) {
+		t.Fatalf("appels à l'écran : %v", got)
+	}
+}
+
+func TestEcranEnErreurReessaie(t *testing.T) {
+	c := &canalFactice{etat: local.Etat{Maintenant: t0}}
+	a := nouvelAgent(c, &dialoguesFactices{})
+	e := &ecranFactice{err: errors.New("gsettings absent")}
+	a.Ecran = e
+	a.Tour(context.Background())
+	a.Tour(context.Background()) // l'échec n'est pas retenu comme un état appliqué : nouvel essai
+	if len(e.appels) != 2 {
+		t.Fatalf("appels après deux échecs : %v", e.appels)
+	}
+}
+
+func TestRappelDAllerDormir(t *testing.T) {
+	// Coucher prévu à t0, levé 10 min plus tard. Un rappel toutes les 30 min depuis l'entrée dans
+	// le mode, avec le sommeil perdu depuis le coucher prévu ; rien avant, rien deux fois.
+	depuis := t0.Add(10 * time.Minute)
+	c := &canalFactice{etat: local.Etat{Maintenant: depuis.Add(5 * time.Minute), SansCoucher: &planning.SansCoucher{Depuis: depuis, CoucherPrevu: t0, Jusqua: t0.Add(8 * time.Hour)}}}
+	d := &dialoguesFactices{}
+	a := nouvelAgent(c, d)
+	a.Tour(context.Background())
+	if len(d.preavis) != 0 {
+		t.Fatalf("rappel trop tôt : %v", d.preavis)
+	}
+	for _, minutes := range []int{30, 31, 61} {
+		c.mu.Lock()
+		c.etat.Maintenant = depuis.Add(time.Duration(minutes) * time.Minute)
+		c.mu.Unlock()
+		a.Tour(context.Background())
+	}
+	if len(d.preavis) != 2 {
+		t.Fatalf("deux rappels attendus (à 30 et 60 min) : %v", d.preavis)
+	}
+	if !strings.Contains(d.preavis[0], "ça fait 40 min de sommeil que tu as perdu") || !strings.Contains(d.preavis[1], "1 h 11") {
+		t.Errorf("textes : %v", d.preavis)
+	}
+	// Sorti du mode : plus de rappel.
+	c.mu.Lock()
+	c.etat.SansCoucher = nil
+	c.etat.Maintenant = depuis.Add(95 * time.Minute)
+	c.mu.Unlock()
+	a.Tour(context.Background())
+	if len(d.preavis) != 2 {
+		t.Errorf("rappel après la sortie du mode : %v", d.preavis)
+	}
+}
+
+func TestSommeilPerdu(t *testing.T) {
+	for d, attendu := range map[time.Duration]string{12 * time.Minute: "12 min", time.Hour: "1 h", 108 * time.Minute: "1 h 48", 5*time.Hour + 5*time.Minute: "5 h 05"} {
+		if got := SommeilPerdu(d); got != attendu {
+			t.Errorf("SommeilPerdu(%v) = %q, attendu %q", d, got, attendu)
+		}
 	}
 }

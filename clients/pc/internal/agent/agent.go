@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fredericguiose/focus/clients/pc/internal/api"
+	"github.com/fredericguiose/focus/clients/pc/internal/ecran"
 	"github.com/fredericguiose/focus/clients/pc/internal/local"
 	"github.com/fredericguiose/focus/clients/pc/internal/planning"
 )
@@ -102,6 +103,11 @@ type Agent struct {
 	Dialogues Dialogues
 	Journal   *slog.Logger
 	Horloge   func() time.Time
+	// Ecran (12/12) : met l'écran en noir et blanc quand le mode en vigueur le demande ; nil : rien.
+	Ecran ecran.Ecran
+	// ecranGris : dernier état appliqué ; ecranErreur : dernière erreur journalisée.
+	ecranGris   *bool
+	ecranErreur string
 
 	mu       sync.Mutex
 	ouvertes map[string]context.CancelFunc // question → fermeture du dialogue
@@ -176,12 +182,87 @@ func (a *Agent) Tour(ctx context.Context) {
 		}()
 	}
 	a.prevenirDuVerrou(e, t)
+	a.appliquerEcran(e)
+	a.rappelerDeDormir(e, t)
 	// Question réglée ailleurs (autre session, interface web) : on ferme le dialogue.
 	for q, fermer := range a.ouvertes {
 		if !dues[q] {
 			fermer()
 		}
 	}
+}
+
+// appliquerEcran : noir et blanc tant que le mode le demande (12/12). Réaffirmé à chaque passage
+// pendant le mode (la loupe peut être éteinte à la main) ; rendu une fois à la sortie, et au
+// premier passage d'un agent relancé. Appelé sous a.mu.
+func (a *Agent) appliquerEcran(e local.Etat) {
+	if a.Ecran == nil {
+		return
+	}
+	if !e.NoirEtBlanc && a.ecranGris != nil && !*a.ecranGris {
+		return
+	}
+	err := a.Ecran.Appliquer(e.NoirEtBlanc)
+	if texte := erreurEnTexte(err); texte != a.ecranErreur {
+		a.ecranErreur = texte
+		if err != nil {
+			a.Journal.Error("écran en noir et blanc", "voulu", e.NoirEtBlanc, "erreur", err)
+		}
+	}
+	if err != nil {
+		return
+	}
+	if a.ecranGris == nil || *a.ecranGris != e.NoirEtBlanc {
+		a.Journal.Info("écran", "noir_et_blanc", e.NoirEtBlanc)
+	}
+	gris := e.NoirEtBlanc
+	a.ecranGris = &gris
+}
+
+func erreurEnTexte(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// RappelDormir : intervalle entre deux rappels pendant le mode sans coucher (12/12).
+const RappelDormir = 30 * time.Minute
+
+// SommeilPerdu : « 1 h 48 », « 12 min ».
+func SommeilPerdu(d time.Duration) string {
+	minutes := int(d / time.Minute)
+	if minutes < 60 {
+		return fmt.Sprintf("%d min", minutes)
+	}
+	if minutes%60 == 0 {
+		return fmt.Sprintf("%d h", minutes/60)
+	}
+	return fmt.Sprintf("%d h %02d", minutes/60, minutes%60)
+}
+
+// rappelerDeDormir (12/12, « il est temps d'aller dormir ») : une notification toutes les 30 min
+// depuis l'entrée dans le mode, avec le sommeil perdu depuis le coucher prévu. Appelé sous a.mu.
+func (a *Agent) rappelerDeDormir(e local.Etat, t time.Time) {
+	sc := e.SansCoucher
+	if sc == nil || t.Before(sc.Depuis) {
+		return
+	}
+	rang := int(t.Sub(sc.Depuis) / RappelDormir)
+	if rang < 1 {
+		return
+	}
+	cle := fmt.Sprintf("dormir|%s|%d", sc.Depuis.UTC().Format(time.RFC3339), rang)
+	if a.vues[cle] {
+		return
+	}
+	a.vues[cle] = true
+	texte := "Il est temps d'aller dormir."
+	if perdu := t.Sub(sc.CoucherPrevu); perdu >= time.Minute {
+		texte = fmt.Sprintf("Il est temps d'aller dormir : ça fait %s de sommeil que tu as perdu.", SommeilPerdu(perdu))
+	}
+	a.Dialogues.Prevenir(texte + " « Je vais dormir », dans Focus, met fin au mode.")
+	a.Journal.Info("rappel d'aller dormir", "rang", rang)
 }
 
 // Préavis du verrou (04/11) : rien ne prévenait avant la coupure de la nuit.

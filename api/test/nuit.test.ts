@@ -132,6 +132,8 @@ describe('nuit du 12/12 (sommeil.nuit)', () => {
       fin: '2026-11-04T04:30:00Z',
       actions: { verrouiller_session: false, noir_et_blanc: true, fermer_programmes: ['com.spotify.Client'], bloquer_domaines: ['open.spotify.com'] },
     });
+    // Le client PC sait depuis quand le coucher est levé, et d'où compter le sommeil perdu.
+    expect(planning.sans_coucher).toEqual({ depuis: APRES_VERROU, coucher_prevu: '2026-11-03T20:30:00Z', jusqua: '2026-11-04T04:30:00Z' });
 
     const dormir = await api.post('/v1/exceptions', web, { type: 'avancer_coucher' });
     expect(dormir.statut).toBe(201);
@@ -139,7 +141,9 @@ describe('nuit du 12/12 (sommeil.nuit)', () => {
     const apres = (await api.get('/v1/statut', web)).corps;
     expect(apres.phase).toBe('nuit');
     expect(apres.journee).toMatchObject({ sous_plancher_depuis: null, coucher_applique: '2026-11-03T23:30:00Z' });
-    expect((await api.get('/v1/planning', pc)).corps.segments[0]).toMatchObject({ mode: 'NIGHT_LOCK', actions: { verrouiller_session: true } });
+    const nuit = (await api.get('/v1/planning', pc)).corps;
+    expect(nuit.segments[0]).toMatchObject({ mode: 'NIGHT_LOCK', actions: { verrouiller_session: true } });
+    expect(nuit).not.toHaveProperty('sans_coucher');
   });
 
   it('la photo de la nuit se prend dès l\'entrée dans le mode, même avant le coucher', async () => {
