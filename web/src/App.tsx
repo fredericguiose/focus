@@ -1,4 +1,4 @@
-import { KeyRound } from 'lucide-react';
+import { CloudOff, KeyRound } from 'lucide-react';
 import { ThemeProvider } from 'next-themes';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -59,7 +59,7 @@ function Coquille() {
         <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 pt-4 pb-28 md:gap-6 md:px-6 md:pt-6 md:pb-8">
           {erreur ? (
             <Alert variant="destructive">
-              <KeyRound />
+              {erreur.statutHttp === 401 ? <KeyRound /> : <CloudOff />}
               <AlertTitle>{erreur.statutHttp === 401 ? 'Jeton refusé' : 'Statut indisponible'}</AlertTitle>
               <AlertDescription>
                 <p>{erreur.message}</p>

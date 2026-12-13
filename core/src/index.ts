@@ -5,7 +5,7 @@ import { validerConfig } from './config';
 import { etat } from './etat';
 import { expliquer, sortie } from './explication';
 import { prixException, reportsDuCoucher } from './exceptions';
-import { detailOuverture, engagementsPrevus, journee, journeeCourante } from './journee';
+import { detailOuverture, engagementsPrevus, journee, journeeCourante, sommeilDuJour } from './journee';
 import { journalDesCouchers, journalDesLevers } from './levers';
 import { planifier } from './planning';
 import { verifierEngagements } from './verification';
@@ -20,6 +20,7 @@ export function attenteContinue(config: Config, n: number): number {
 export const moteur: Moteur = {
   validerConfig,
   journee,
+  sommeilDuJour,
   journeeCourante,
   engagementsPrevus,
   etat,
@@ -36,7 +37,7 @@ export const moteur: Moteur = {
 };
 
 export { validerConfig, lireConfig } from './config';
-export { journee, journeeCourante, routineDuJour, nuitDe, engagementsPrevus, lever, leverPrevu, leverMesure, coucherPrevu, mesureIgnoree } from './journee';
+export { journee, sommeilDuJour, journeeCourante, routineDuJour, nuitDe, engagementsPrevus, lever, leverPrevu, leverMesure, coucherPrevu, mesureIgnoree } from './journee';
 export type { RaisonMesureIgnoree } from './journee';
 export { journalDesCouchers, journalDesLevers, JOURS_DU_JOURNAL_DES_LEVERS } from './levers';
 export { etat, actionsDuMode } from './etat';

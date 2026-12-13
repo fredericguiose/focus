@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engagementsPrevus, journee, journeeCourante } from '../src/journee';
+import { engagementsPrevus, journee, journeeCourante, sommeilDuJour } from '../src/journee';
 import { lireConfig } from '../src/config';
 import { contexte, EXEMPLE, exception, remplacer } from './aides';
 
@@ -193,5 +193,34 @@ describe('surcharge d\'un engagement par jour de la semaine (02/12)', () => {
     const sport = engagementsPrevus(contexte('2026-11-02T12:00:00Z', { config: c }), '2026-11-02').find((e) => e.id === 'sport')!;
     expect(sport.heure).toBeNull();
     expect(sport.reveil).toBe('2026-11-02T05:15:00Z');
+  });
+});
+
+describe('sommeilDuJour (12/12) : le sommeil d’une journée sans le reste', () => {
+  // Trois semaines, avec des levers mesurés, des exceptions et une nuit décidée : chaque nuit relue
+  // doit donner exactement ce que donne `journee`, qui coûte bien plus cher à calculer.
+  const leversMesures = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`2026-11-${String(1 + i).padStart(2, '0')}`, `2026-11-${String(1 + i).padStart(2, '0')}T0${5 + (i % 3)}:${String(10 + i)}:00Z`]));
+  const exceptions = [
+    exception({ type: 'coucher', nuit: '2026-11-04', heure: '23:30' }, '2026-11-04T15:00:00Z'),
+    exception({ type: 'retire', date: '2026-11-06', engagement: 'sport' }, '2026-11-05T10:00:00Z'),
+    exception({ type: 'ajoute', date: '2026-11-10', libelle: 'Natation', heure: '05:30', preparationMin: 30, repete: { jours: ['mar', 'jeu'] } }, '2026-11-08T10:00:00Z'),
+    exception({ type: 'avancer_coucher', nuit: '2026-11-11', a: '2026-11-11T19:00:00Z' }, '2026-11-11T19:00:00Z'),
+  ];
+  const ctx = contexte('2026-11-16T12:00:00Z', { exceptions, leversMesures });
+
+  it('mêmes valeurs que `journee` pour chaque nuit', () => {
+    for (let jour = 26; jour <= 46; jour++) {
+      const date = new Date(Date.UTC(2026, 9, jour)).toISOString().slice(0, 10);
+      const { fuseau, lever, coucherApplique, detteNuitMin } = journee(ctx, date);
+      expect(sommeilDuJour(ctx, date)).toEqual({ date, fuseau, lever, coucherApplique, detteNuitMin });
+    }
+  });
+
+  it('relire dans un autre ordre, ou deux fois, ne change rien (résultats gardés en mémoire)', () => {
+    const neuf = contexte('2026-11-16T12:00:00Z', { exceptions: [...exceptions], leversMesures: { ...leversMesures } });
+    const dates = Array.from({ length: 21 }, (_, i) => new Date(Date.UTC(2026, 9, 46 - i)).toISOString().slice(0, 10));
+    const aLEnvers = dates.map((d) => sommeilDuJour(neuf, d));
+    expect(aLEnvers).toEqual(dates.map((d) => sommeilDuJour(ctx, d)));
+    expect(dates.map((d) => sommeilDuJour(neuf, d))).toEqual(aLEnvers);
   });
 });

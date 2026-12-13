@@ -16,6 +16,7 @@ import type {
   JourSemaine,
   Repetition,
   Routine,
+  SommeilDuJour,
   SurchargeEngagement,
   Verification,
 } from './types';
@@ -123,11 +124,20 @@ export interface EngagementDuJour {
   verification?: Verification;
 }
 
+/** Listes déjà triées : `engagementsDuJour` est appelé pour chaque jour de chaque série de levers. */
+const triees = new WeakMap<Exception[], Exception[]>();
+
+/** Les exceptions dans l'ordre de création. Le tableau rendu est partagé : ne pas le modifier. */
 export function exceptionsTriees(exceptions: Exception[]): Exception[] {
-  return exceptions
-    .map((e, i) => ({ e, i, t: lireInstant(e.creeeLe) }))
-    .sort((a, b) => a.t - b.t || a.i - b.i)
-    .map(({ e }) => e);
+  let rangees = triees.get(exceptions);
+  if (!rangees) {
+    rangees = exceptions
+      .map((e, i) => ({ e, i, t: lireInstant(e.creeeLe) }))
+      .sort((a, b) => a.t - b.t || a.i - b.i)
+      .map(({ e }) => e);
+    triees.set(exceptions, rangees);
+  }
+  return rangees;
 }
 
 /** La nuit concernée : celle qui précède le jour d'un engagement. */
@@ -343,8 +353,27 @@ const RECALAGE_MAX_JOURS = 26;
 
 export type RaisonMesureIgnoree = 'decalage_horaire';
 
+/**
+ * Réponses déjà données, par configuration : la réponse ne dépend que d'elle, du jour et du fuseau.
+ * Sans cela, chaque série de levers la recalculait pour chaque jour mesuré (27 routines et écarts de
+ * fuseaux par jour), et le statut calcule une série par nuit du bilan : c'était le plus gros du
+ * temps de calcul de GET /v1/statut (12/12, 503 « exceeded CPU » sur l'offre gratuite de Workers).
+ */
+const mesuresIgnorees = new WeakMap<Config, Map<string, RaisonMesureIgnoree | null>>();
+
 /** Pourquoi la mesure du jour D ne sert pas de référence pour un jour au fuseau `fuseau`, ou null. */
 export function mesureIgnoree(config: Config, date: DateLocale, fuseau: string): RaisonMesureIgnoree | null {
+  let connues = mesuresIgnorees.get(config);
+  if (!connues) mesuresIgnorees.set(config, (connues = new Map()));
+  const cle = `${date}|${fuseau}`;
+  const connue = connues.get(cle);
+  if (connue !== undefined) return connue;
+  const raison = raisonDIgnorer(config, date, fuseau);
+  connues.set(cle, raison);
+  return raison;
+}
+
+function raisonDIgnorer(config: Config, date: DateLocale, fuseau: string): RaisonMesureIgnoree | null {
   const autre = (jour: DateLocale) => ecartDeFuseauxMin(jour, routineDuJour(config, jour).routine.fuseau, fuseau);
   if (autre(date) !== 0) return 'decalage_horaire';
   for (let n = 1; n <= RECALAGE_MAX_JOURS; n++) {
@@ -385,7 +414,11 @@ function serieDeLevers(contexte: Contexte, date: DateLocale): SerieDeLevers {
   bornes.forEach((b, i) => {
     const mesure = contexte.leversMesures?.[b.date];
     if (mesure === undefined || b.date > coupure || mesureIgnoree(contexte.config, b.date, fuseau)) return;
-    minutes[i] = minutesDuJour(b.date, lireInstant(mesure), b.fuseau);
+    // Une série par nuit relue : la minute d'un lever mesuré est la même dans toutes, on la garde.
+    const cleMesure = `mesure|${b.date}`;
+    let minute = cache.get(cleMesure) as number | undefined;
+    if (minute === undefined) cache.set(cleMesure, (minute = minutesDuJour(b.date, lireInstant(mesure), b.fuseau)));
+    minutes[i] = minute;
     parEngagement[i] = false;
     fixe[i] = true;
   });
@@ -550,27 +583,37 @@ export function detailOuverture(contexte: Contexte, j: Journee): DetailProrata[]
   return [];
 }
 
+/**
+ * Le sommeil de la journée D : son lever, son coucher appliqué et la dette de sa nuit, sans
+ * l'ouverture de la soirée ni le prix du report. C'est tout ce qu'il faut pour relire des nuits
+ * passées (bilan de plusieurs semaines, levers mesurés) : mêmes valeurs que `journee`, qui s'en
+ * sert, pour une fraction du calcul (12/12, 503 « exceeded CPU »).
+ */
+export function sommeilDuJour(contexte: Contexte, date: DateLocale): SommeilDuJour {
+  const { config } = contexte;
+  const coucher = coucherApplique(contexte, date);
+  return {
+    date,
+    fuseau: routineDuJour(config, date).routine.fuseau,
+    lever: ecrireInstant(lever(contexte, date)),
+    coucherApplique: ecrireInstant(coucher),
+    // Dette prévue : comptée sur le lever prévu (le plan), endormissement déduit.
+    detteNuitMin: config.sommeil.cibleMin - ((leverPrevu(contexte, ajouterJours(date, 1)) - coucher) / MINUTE - reglagesDuLever(config).endormissementMin),
+  };
+}
+
 export function journee(contexte: Contexte, date: DateLocale): Journee {
   const { config } = contexte;
   const { nom, routine } = routineDuJour(config, date);
-  const lendemain = ajouterJours(date, 1);
-  const leverD = lever(contexte, date);
-  const leverSuivant = lever(contexte, lendemain);
-  const coucher = coucherApplique(contexte, date);
-  const prixMin = prixDuReport(config, contexte.faits, date, routine.fuseau);
+  const sommeil = sommeilDuJour(contexte, date);
   const base: Journee = {
-    date,
+    ...sommeil,
     routine: nom,
-    fuseau: routine.fuseau,
     engagements: engagementsDuJour(contexte, date).map((e) => e.id),
-    lever: ecrireInstant(leverD),
-    leverSuivant: ecrireInstant(leverSuivant),
+    leverSuivant: ecrireInstant(lever(contexte, ajouterJours(date, 1))),
     coucherPrevu: ecrireInstant(coucherPrevu(contexte, date)),
-    coucherApplique: ecrireInstant(coucher),
-    ouverture: ecrireInstant(coucher),
-    prixDuReportMin: prixMin,
-    // Dette prévue : comptée sur le lever prévu (le plan), endormissement déduit.
-    detteNuitMin: config.sommeil.cibleMin - ((leverPrevu(contexte, lendemain) - coucher) / MINUTE - reglagesDuLever(config).endormissementMin),
+    ouverture: sommeil.coucherApplique,
+    prixDuReportMin: prixDuReport(config, contexte.faits, date, routine.fuseau),
     decisionDeNuitPrise: contexte.exceptions.some((e) => e.pendantNuit && (e.nuitDecision ?? nuitDe(e.demande)) === date),
   };
   return { ...base, ouverture: ecrireInstant(ouverture(contexte, base)) };

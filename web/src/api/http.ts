@@ -16,6 +16,16 @@ interface BlocageFil {
 
 const REQUETES_PARALLELES = 4;
 
+/**
+ * 503 sur une lecture (12/12) : sur l'offre gratuite de Workers, Cloudflare coupe un calcul qui
+ * dépasse son temps (« exceeded CPU ») et répond 503. Ce n'est pas une panne : le même appel passe
+ * le plus souvent quelques instants après (résultat gardé 60 s une fois calculé). La page réessaie
+ * donc d'elle-même, à ces intervalles, avant de montrer une erreur. Seules les lectures (GET) sont
+ * rejouées : une écriture coupée a peut-être déjà été enregistrée.
+ */
+export const ATTENTES_APRES_503_MS = [500, 1500, 3000];
+const patienter = (ms: number) => new Promise<void>((suite) => setTimeout(suite, ms));
+
 type Methode = 'GET' | 'POST';
 
 /**
@@ -28,22 +38,27 @@ function deplacementVersFil({ friction, ...champs }: CorpsDeplacement): Record<s
   return { type: 'deplace', ...champs, ...(friction?.raison !== undefined ? { raison: friction.raison } : {}) };
 }
 
-export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof fetch = fetch): ApiFocus {
+export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof fetch = fetch, attendre: (ms: number) => Promise<void> = patienter): ApiFocus {
   async function requete<T>(methode: Methode, chemin: string, corps?: unknown): Promise<T> {
     const entetes: Record<string, string> = jeton ? { Authorization: `Bearer ${jeton}` } : {};
     if (corps !== undefined) entetes['Content-Type'] = 'application/json';
 
     let reponse: Response;
-    try {
-      reponse = await recuperer(base + chemin, {
-        method: methode,
-        headers: entetes,
-        // Cookie CF_Authorization envoyé avec chaque appel (même origine).
-        credentials: 'same-origin',
-        body: corps === undefined ? undefined : JSON.stringify(corps),
-      });
-    } catch {
-      throw new ErreurFocus('reseau', 'API injoignable. Vérifiez la connexion.');
+    for (let essai = 0; ; essai++) {
+      try {
+        reponse = await recuperer(base + chemin, {
+          method: methode,
+          headers: entetes,
+          // Cookie CF_Authorization envoyé avec chaque appel (même origine).
+          credentials: 'same-origin',
+          body: corps === undefined ? undefined : JSON.stringify(corps),
+        });
+      } catch {
+        throw new ErreurFocus('reseau', 'API injoignable. Vérifiez la connexion.');
+      }
+      const attente = ATTENTES_APRES_503_MS[essai];
+      if (reponse.status !== 503 || methode !== 'GET' || attente === undefined) break;
+      await attendre(attente);
     }
 
     const texte = await reponse.text();
@@ -58,6 +73,8 @@ export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof 
 
     if (!reponse.ok) {
       if (estCorpsErreur(donnees)) throw new ErreurFocus(donnees.erreur, donnees.message, reponse.status);
+      // Toujours 503 après les nouveaux essais : dire ce qui se passe, la page relit d'elle-même ensuite.
+      if (reponse.status === 503) throw new ErreurFocus('http_503', 'Le serveur est surchargé pour l’instant (503). La page réessaie toute seule.', 503);
       throw new ErreurFocus(`http_${reponse.status}`, `Erreur HTTP ${reponse.status}.`, reponse.status);
     }
     return donnees as T;

@@ -34,6 +34,33 @@ describe('client HTTP', () => {
     await expect(creerApiHttp('j', '', recuperer).taches()).rejects.toMatchObject({ erreur: 'http_502', message: 'Erreur HTTP 502.' });
   });
 
+  it('503 sur une lecture : nouveaux essais espacés, sans erreur si l’un passe', async () => {
+    const reponses = [reponse(503, 'error code: 1102'), reponse(503, 'error code: 1102'), reponse(200, '{"mois":"2026-12","aujourdhui":"2026-12-12","jours":[],"catalogue":[]}')];
+    const recuperer = vi.fn<typeof fetch>(async () => reponses.shift()!);
+    const attentes: number[] = [];
+    const api = creerApiHttp('j', '', recuperer, async (ms) => void attentes.push(ms));
+    await expect(api.engagements()).resolves.toMatchObject({ mois: '2026-12' });
+    expect(recuperer).toHaveBeenCalledTimes(3);
+    expect(attentes).toEqual([500, 1500]);
+  });
+
+  it('503 qui dure : une erreur qui dit ce qui se passe, après trois nouveaux essais', async () => {
+    const recuperer = vi.fn<typeof fetch>(async () => reponse(503, 'error code: 1102'));
+    const attentes: number[] = [];
+    const echec = creerApiHttp('j', '', recuperer, async (ms) => void attentes.push(ms)).connecteurs();
+    await expect(echec).rejects.toMatchObject({ erreur: 'http_503', statutHttp: 503, message: 'Le serveur est surchargé pour l’instant (503). La page réessaie toute seule.' });
+    expect(recuperer).toHaveBeenCalledTimes(4);
+    expect(attentes).toEqual([500, 1500, 3000]);
+  });
+
+  it('503 sur une écriture : pas de nouvel essai (elle a peut-être déjà été enregistrée)', async () => {
+    const recuperer = vi.fn<typeof fetch>(async () => reponse(503, 'error code: 1102'));
+    const attendre = vi.fn(async () => {});
+    await expect(creerApiHttp('j', '', recuperer, attendre).fermerSession('s1')).rejects.toMatchObject({ statutHttp: 503 });
+    expect(recuperer).toHaveBeenCalledTimes(1);
+    expect(attendre).not.toHaveBeenCalled();
+  });
+
   it('signale une API injoignable', async () => {
     const recuperer = vi.fn<typeof fetch>(async () => {
       throw new TypeError('Failed to fetch');

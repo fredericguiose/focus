@@ -255,7 +255,8 @@ export function dernieresNuits(moteur: Moteur, contexte: Contexte, j: Journee, s
   const jours: (JourneeDeVeille & { nuit: string; dette_min: number })[] = [];
   for (let n = nombre; n >= 1; n--) {
     const nuit = ajouterJours(j.date, -n);
-    const jn = moteur.journee(contexte, nuit);
+    // Le sommeil seul : l'ouverture de soirée et le prix du report d'une nuit passée ne servent pas ici.
+    const jn = moteur.sommeilDuJour(contexte, nuit);
     jours.push({ nuit, date: nuit, fuseau: jn.fuseau, lever: jn.lever, coucher: jn.coucherApplique, dette_min: jn.detteNuitMin });
   }
   const veilles: JourneeDeVeille[] = [...jours, { date: j.date, fuseau: j.fuseau, lever: j.lever, coucher: j.coucherApplique }];

@@ -1058,6 +1058,18 @@ Plan gratuit de Workers (vérifié le 01/11 sur developers.cloudflare.com/worker
 10 ms de CPU par requête HTTP comme par cron, 50 sous-requêtes par invocation, D1 compris (un
 `db.batch` compte pour une ; 50 requêtes D1 par invocation). Décision de Frédéric : « toutes les
 minutes ça suffit ».
+- **503 « exceeded CPU » (12/12)** : journaux de production (`wrangler tail`), 4 appels à
+  `/v1/statut` sur 7 coupés par Cloudflare (issue `exceededCpu`, réponse 503) en 2 min 30. Mesure
+  du calcul avec la vraie configuration : 35 à 60 ms de moteur par statut. Le plus gros : une série
+  de levers par nuit relue (35 pour le bilan de 4 semaines), et dans chacune `mesureIgnoree`
+  recalculé pour chaque jour mesuré. Corrigé à la source, à résultats identiques : `mesureIgnoree`
+  gardé par configuration, exceptions triées une fois par liste, minute d'un lever mesuré gardée
+  par contexte, et `sommeilDuJour` (lever, coucher, dette, sans ouverture de soirée ni prix du
+  report) pour relire des nuits passées, dans le statut comme dans `chargerContexte` (17 jours à
+  chaque requête). Mesuré : 36 ms → 14 ms. Reste au-dessus de 10 ms : la page rejoue d'elle-même
+  une lecture qui reçoit 503 (0,5 s, 1,5 s, 3 s), jamais une écriture. Si les coupures persistent
+  en production : sortir le bilan des semaines passées du statut, ou passer à l'offre payante de
+  Workers (5 $ par mois, plus de plafond de 10 ms).
 - **Cache** : table `cache_calculs (utilisateur, cle, valeur, calcule_le, expire_le)` (migration
   0003). `GET /v1/statut` est gardé par utilisateur (`statut`), `GET /v1/planning` par appareil
   (`planning:<appareil>`), au plus 60 s **et jamais au-delà de leur prochaine bascule** (fin du

@@ -1,6 +1,6 @@
 // Lecture de ce dont le moteur a besoin : config active, faits Todoist en cache, exceptions.
 import type { Config, Contexte, DateLocale, Exception, FaitsTodoist, Report, Tache } from '../../core/src/types';
-import { journee } from '../../core/src/journee';
+import { sommeilDuJour } from '../../core/src/journee';
 import { configAbsente } from './erreurs';
 import { type JourneeDeVeille, leversMesures, type LigneSommeil, requeteSommeil, versSommeilMesure } from './sommeil';
 import { ajouterJours, versInstant } from './temps';
@@ -174,7 +174,8 @@ export async function chargerContexte(db: D1Database, utilisateur: string, maint
 function mesurerLevers(plan: Contexte, sessions: ReturnType<typeof versSommeilMesure>[], aujourdhuiUtc: DateLocale): Record<DateLocale, string> {
   const journees: JourneeDeVeille[] = [];
   for (let n = JOURS_LEVERS_MESURES; n >= -1; n--) {
-    const j = journee(plan, ajouterJours(aujourdhuiUtc, -n));
+    // Le sommeil seul : ce calcul est fait à chaque requête, pour 17 jours.
+    const j = sommeilDuJour(plan, ajouterJours(aujourdhuiUtc, -n));
     journees.push({ date: j.date, fuseau: j.fuseau, lever: j.lever, coucher: j.coucherApplique });
   }
   // Une session encore en cours de synchro après maintenant n'est pas un lever.

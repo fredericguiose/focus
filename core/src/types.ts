@@ -365,6 +365,9 @@ export interface Contexte {
   leversMesures?: Record<DateLocale, Instant>;
 }
 
+/** Le sommeil d'une journée : ce que `journee` en dit, sans ouverture de soirée ni prix du report. */
+export type SommeilDuJour = Pick<Journee, 'date' | 'fuseau' | 'lever' | 'coucherApplique' | 'detteNuitMin'>;
+
 export interface Journee {
   date: DateLocale;
   routine: string;
@@ -556,6 +559,8 @@ export interface JournalDesCouchers {
 export interface Moteur {
   validerConfig(yaml: string): ResultatValidation;
   journee(contexte: Contexte, date: DateLocale): Journee;
+  /** Lever, coucher appliqué et dette d'une journée, sans le reste : pour relire des nuits passées à moindre coût. */
+  sommeilDuJour(contexte: Contexte, date: DateLocale): SommeilDuJour;
   journeeCourante(contexte: Contexte): Journee;
   engagementsPrevus(contexte: Contexte, date: DateLocale): EngagementPrevu[];
   etat(contexte: Contexte, appareil: string): EtatAppareil;
