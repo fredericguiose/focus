@@ -83,6 +83,9 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
           // Le compteur qui donne l'heure la plus tardive est celui qui retient la soirée.
           const retient = !fini && ms(p.ouverture) >= actuelle;
           const pasMin = p.total > 0 ? Math.round((ms(p.si_rien_fait) - ms(p.si_tout_fait)) / 60_000 / p.total) : 0;
+          // Si cet objectif seul était atteint : l'ouverture resterait à l'heure du plus tardif des autres.
+          const autres = soiree.prorata.length > 1 ? Math.max(...soiree.prorata.filter((x) => x !== p).map((x) => ms(x.ouverture))) : null;
+          const seul = Math.max(ms(p.si_tout_fait), autres ?? 0);
           const quoi = p.taches === 'retards' ? 'Objectif : rattraper tes retards' : 'Objectif : tes tâches P1/P2 du jour';
           return (
             <li key={p.taches} className="grid gap-1">
@@ -102,19 +105,31 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
                   <span className={cn('font-semibold tabular-nums', retient ? 'text-avertissement' : 'text-foreground')}>{h(p.ouverture)}</span>
                   {pasMin > 0 ? (
                     <>
-                      . {p.taches === 'retards' ? 'Chaque retard rattrapé' : 'Chaque tâche faite'} l'avance de{' '}
+                      . {p.taches === 'retards' ? 'Chaque retard rattrapé' : 'Chaque tâche faite'} avance cette heure de{' '}
                       <span className="text-foreground font-medium whitespace-nowrap">{formaterDuree(pasMin)}</span>.
                     </>
                   ) : (
                     '.'
                   )}
+                  {/* Les objectifs ne se partagent pas le temps : chacun a toute la plage, le plus en retard décide. */}
+                  {autres !== null ? (
+                    <span className="block">
+                      {seul >= actuelle ? (
+                        <>L'atteindre seul ne change rien : l'autre objectif retient la soirée à {h(seul)}.</>
+                      ) : (
+                        <>
+                          L'atteindre seul : ouverture à <span className="text-foreground font-medium tabular-nums">{h(seul)}</span>.
+                        </>
+                      )}
+                    </span>
+                  ) : null}
                 </span>
               )}
             </li>
           );
         })}
       </ul>
-      {aFaire.length > 1 ? <p className="text-muted-foreground text-xs">Les deux objectifs comptent : la soirée ouvre à la plus tardive de ces deux heures.</p> : null}
+      {aFaire.length > 1 ? <p className="text-muted-foreground text-xs">Les deux objectifs ne se partagent pas le temps : chacun a sa propre heure, et la soirée ouvre à la plus tardive des deux. Il faut avancer les deux.</p> : null}
       {actuelle > tot && reste ? (
         <p className="border-succes/30 bg-succes/5 rounded-lg border px-3 py-2">
           Il te reste {reste}. {soiree.prorata.length > 1 ? 'Les deux objectifs atteints' : 'Objectif atteint'} : ouverture à <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>, soit{' '}
