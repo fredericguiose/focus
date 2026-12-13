@@ -588,7 +588,8 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       const compteur = (taches: 'prioritaires' | 'retards', faites: number, total: number, ouvertureA: number) => ({
         taches, faites, total, ouverture: versInstant(ouvertureA), si_tout_fait: versInstant(tot), si_rien_fait: versInstant(tard), bonus_des: null,
       });
-      return { ouverture: versInstant(tard), prorata: [compteur('prioritaires', 1, 3, tot + (tard - tot) * (2 / 3)), compteur('retards', 0, 4, tard)] };
+      // Le bonus des tâches : une heure sous l'heure normale, comme un jour de semaine.
+      return { ouverture: versInstant(tard), prorata: [{ ...compteur('prioritaires', 1, 3, tot + (tard - tot) * (2 / 3)), bonus_des: versInstant(tot - 60 * MINUTE) }, compteur('retards', 0, 4, tard)] };
     }
     return {
       ouverture: versInstant(ouv),
