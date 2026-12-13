@@ -2,7 +2,7 @@
 // (retirer, ajouter, créer, changer l'heure) ou un déplacement, que l'API écrit en une seule opération.
 import { ajouterJours, JOURS_SEMAINE, jourSemaine } from '../../../core/src/temps';
 import type { DateLocale, HeureLocale, JourSemaine } from '../../../core/src/types';
-import type { CorpsDeplacement, DemandeException, EngagementAuCalendrier, EngagementAuCatalogue, JourDEngagements } from '@/api/contrat';
+import type { CorpsDecalageSuite, CorpsDeplacement, DemandeException, EngagementAuCalendrier, EngagementAuCatalogue, JourDEngagements } from '@/api/contrat';
 import { PREPARATION_DEFAUT } from '@/lib/engagement';
 import { formaterDate, heureLocale } from '@/lib/temps';
 
@@ -39,6 +39,8 @@ export interface Saisie {
   etiquette: string;
   /** Icône choisie (nom Lucide) ; null : aucune. */
   icone: string | null;
+  /** Changer l'heure d'un engagement répété : ce jour-là seulement, ou ce jour et tous les suivants. */
+  portee: 'jour' | 'suite';
 }
 
 /** Longueur maximale d'un nom d'engagement (celle que l'API accepte). */
@@ -69,6 +71,7 @@ export function saisieInitiale(geste: Geste, catalogue: EngagementAuCatalogue[],
     suivi: 'aucun',
     etiquette: '',
     icone: null,
+    portee: 'jour',
   };
 }
 
@@ -80,6 +83,9 @@ export const avecHeure = (geste: Geste) => geste.type !== 'retirer' && geste.typ
  * ne fixe pas le réveil, il est dû dans la journée. Non quand on change l'heure : c'est l'objet du geste.
  */
 export const heureFacultative = (geste: Geste) => geste.type === 'ajouter' || geste.type === 'deplacer' || geste.type === 'creer';
+
+/** Un engagement répété créé ici peut changer d'heure pour toute la suite, pas seulement ce jour-là. */
+export const choixDeLaPortee = (geste: Geste) => geste.type === 'changer_heure' && geste.engagement.repete !== null;
 
 /** Le nom désigne-t-il un engagement de la configuration ? (Sa preuve est alors celle de la configuration.) */
 export function engagementConnu(libelle: string, catalogue: EngagementAuCatalogue[]): EngagementAuCatalogue | undefined {
@@ -100,7 +106,10 @@ export function manqueALaCreation(saisie: Saisie): string | null {
 }
 
 /** Ce que le geste demande à l'API. */
-export type Action = { type: 'exception'; demande: DemandeException } | { type: 'deplacement'; corps: Omit<CorpsDeplacement, 'friction'> };
+export type Action =
+  | { type: 'exception'; demande: DemandeException }
+  | { type: 'deplacement'; corps: Omit<CorpsDeplacement, 'friction'> }
+  | { type: 'suite'; corps: Omit<CorpsDecalageSuite, 'friction'> };
 
 /** La demande à envoyer ; null tant que la saisie est incomplète (heure mal écrite, heure ou nom manquant quand ils sont exigés). */
 export function actionDuGeste(geste: Geste, saisie: Saisie, catalogue: EngagementAuCatalogue[]): Action | null {
@@ -110,6 +119,10 @@ export function actionDuGeste(geste: Geste, saisie: Saisie, catalogue: Engagemen
     case 'retirer':
       return { type: 'exception', demande: { type: 'retire', date: geste.date, engagement: geste.engagement.id } };
     case 'changer_heure':
+      // Pour la suite : la répétition reprend ce jour-là avec la nouvelle heure ; vide, elle est sans heure.
+      if (choixDeLaPortee(geste) && saisie.portee === 'suite') {
+        return { type: 'suite', corps: { date: geste.date, engagement: geste.engagement.id, ...(estHeure(heure) ? { heure } : {}) } };
+      }
       return estHeure(heure) ? { type: 'exception', demande: { type: 'decale', date: geste.date, engagement: geste.engagement.id, heure } } : null;
     case 'ajouter': {
       const preparation = catalogue.find((c) => c.id === geste.modele.id)?.preparation_min;

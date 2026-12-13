@@ -1,5 +1,6 @@
-import type { ApiFocus, AppBloquee, CorpsDeplacement, ReponseConnecteurs, ReponseEngagements, StatutAppareil } from './contrat';
+import type { ApiFocus, AppBloquee, CorpsDecalageSuite, CorpsDeplacement, ReponseConnecteurs, ReponseEngagements, StatutAppareil } from './contrat';
 import { ErreurFocus, estCorpsErreur } from './erreur';
+import { prixNet } from './prix';
 import {
   type PrixFil,
   type StatutFil,
@@ -36,6 +37,11 @@ type Methode = 'GET' | 'POST';
 /** L'API lit un corps à plat : `type: 'deplace'`, les champs du déplacement, puis `raison`. */
 function deplacementVersFil({ friction, ...champs }: CorpsDeplacement): Record<string, unknown> {
   return { type: 'deplace', ...champs, ...(friction?.raison !== undefined ? { raison: friction.raison } : {}) };
+}
+
+/** `type: 'decale_suite'` : mêmes champs à plat, puis `raison`. */
+function decalageSuiteVersFil({ friction, ...champs }: CorpsDecalageSuite): Record<string, unknown> {
+  return { type: 'decale_suite', ...champs, ...(friction?.raison !== undefined ? { raison: friction.raison } : {}) };
 }
 
 export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof fetch = fetch, attendre: (ms: number) => Promise<void> = patienter): ApiFocus {
@@ -142,6 +148,13 @@ export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof 
     },
     deplacer: async (corps) => {
       await requete('POST', '/v1/exceptions', deplacementVersFil(corps));
+    },
+    prixDecalageSuite: async (corps) => {
+      const r = await requete<{ prix: PrixFil; prix_ajout: PrixFil }>('POST', '/v1/exceptions/prix', decalageSuiteVersFil(corps));
+      return prixNet(prixDepuisFil(r.prix), prixDepuisFil(r.prix_ajout));
+    },
+    decalerSuite: async (corps) => {
+      await requete('POST', '/v1/exceptions', decalageSuiteVersFil(corps));
     },
     engagements: (mois) => requete<ReponseEngagements>('GET', `/v1/engagements${mois ? `?mois=${id(mois)}` : ''}`),
     choisirIcone: async (engagement, icone) => {

@@ -116,6 +116,36 @@ describe('engagement répété créé hors de la configuration (12/12)', () => {
     expect(lecture(await mois(), '2026-12-08')).toBeUndefined();
   });
 
+  it('changer l’heure pour ce jour et les suivants : une seule opération, les jours d’avant gardent l’ancienne', async () => {
+    const natation = { type: 'ajoute', date: '2026-11-03', libelle: 'Natation', heure: '18:00', preparation_min: 30, repete: { jours: ['mar', 'jeu'] } };
+    expect((await api.post('/v1/exceptions', web, natation)).statut).toBe(201);
+    const suite = { type: 'decale_suite', date: '2026-11-10', engagement: 'Natation', heure: '19:30' };
+    const apercu = await api.post('/v1/exceptions/prix', web, suite);
+    expect(apercu.corps.demande).toEqual({ type: 'arrete', date: '2026-11-10', engagement: 'Natation' });
+    // La reprise garde la règle, la préparation et le caractère obligatoire.
+    expect(apercu.corps.demande_ajout).toEqual({ type: 'ajoute', date: '2026-11-10', libelle: 'Natation', heure: '19:30', preparation_min: 30, repete: { jours: ['mar', 'jeu'] } });
+    // Obligatoire : une raison, comme pour tout changement d'heure.
+    expect(apercu.corps.prix).toMatchObject({ friction: 'raison', friction_manquante: true });
+    expect((await api.post('/v1/exceptions', web, suite)).statut).toBe(422);
+    expect(lecture(await mois(), '2026-11-10')).toBeUndefined();
+    const r = await api.post('/v1/exceptions', web, { ...suite, raison: RAISON });
+    expect(r.statut).toBe(201);
+    const heureDe = async (date: string) => (await mois()).jours.find((j) => j.date === date)!.engagements.find((e) => e.id === 'Natation')?.heure;
+    expect(await heureDe('2026-11-05')).toBe('2026-11-05T17:00:00Z'); // 18:00 à Paris
+    expect(await heureDe('2026-11-10')).toBe('2026-11-10T18:30:00Z'); // 19:30
+    expect(await heureDe('2026-11-26')).toBe('2026-11-26T18:30:00Z');
+    // Sans heure : la suite est due dans la journée.
+    expect((await api.post('/v1/exceptions', web, { type: 'decale_suite', date: '2026-11-17', engagement: 'Natation', raison: RAISON })).statut).toBe(201);
+    expect(await heureDe('2026-11-12')).toBe('2026-11-12T18:30:00Z');
+    expect(await heureDe('2026-11-17')).toBeNull();
+  });
+
+  it('un engagement de la configuration, ou qui ne se répète pas, ne change pas « pour la suite »', async () => {
+    const r = await api.post('/v1/exceptions/prix', web, { type: 'decale_suite', date: '2026-11-04', engagement: 'sport', heure: '07:00' });
+    expect(r.statut).toBe(400);
+    expect(r.corps.message).toContain('ne se répète pas le 4 nov.');
+  });
+
   it('un engagement de la configuration ne s’arrête pas depuis l’API', async () => {
     const r = await api.post('/v1/exceptions/prix', web, { type: 'arrete', date: '2026-11-04', engagement: 'sport', raison: RAISON });
     expect(r.corps.prix).toMatchObject({ admissible: false, motif_refus: '« Sport » ne se répète pas à partir du 4 nov.' });

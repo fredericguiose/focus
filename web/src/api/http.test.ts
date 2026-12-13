@@ -3,12 +3,44 @@ import { describe, expect, it, vi } from 'vitest';
 import { CLES_APPAREIL, CLES_JOURNEE, CLES_STATUT } from '../../../api/src/cles-statut';
 import { ErreurFocus } from './erreur';
 import { type StatutFil, statutDepuisFil } from './fil';
+import type { PrixException } from './contrat';
 import { creerApiHttp } from './http';
+import { prixNet } from './prix';
 import { modeAuthentification } from './mode';
 
 function reponse(statut: number, corps: string) {
   return new Response(corps, { status: statut, headers: { 'Content-Type': 'application/json' } });
 }
+
+describe('prix net de deux exceptions liées (répétition arrêtée puis reprise)', () => {
+  const prix = (p: Partial<PrixException>): PrixException => ({
+    admissible: true,
+    friction: 'aucune',
+    resserre: true,
+    coucherAvant: '2026-12-16T01:30:00Z',
+    coucherApres: '2026-12-16T01:30:00Z',
+    leverAvant: '2026-12-16T09:30:00Z',
+    leverApres: '2026-12-16T09:30:00Z',
+    detteAvantMin: 0,
+    detteApresMin: 0,
+    ...p,
+  });
+
+  it('de l’état d’avant la première à l’état d’après la seconde', () => {
+    const arret = prix({ leverApres: '2026-12-16T10:00:00Z', coucherApres: '2026-12-16T02:00:00Z', resserre: false, friction: 'raison' });
+    const reprise = prix({ leverAvant: '2026-12-16T10:00:00Z', coucherAvant: '2026-12-16T02:00:00Z', leverApres: '2026-12-16T08:30:00Z', coucherApres: '2026-12-16T00:30:00Z' });
+    expect(prixNet(arret, reprise)).toEqual(prix({ friction: 'raison', resserre: false, leverApres: '2026-12-16T08:30:00Z', coucherApres: '2026-12-16T00:30:00Z' }));
+  });
+
+  it('la raison manquante de l’une suffit à l’exiger ; un vrai refus l’emporte', () => {
+    const sansRaison = prix({ admissible: false, friction: 'raison', frictionManquante: true, motifRefus: 'raison exigée' });
+    expect(prixNet(sansRaison, prix({}))).toMatchObject({ admissible: false, friction: 'raison', frictionManquante: true, motifRefus: 'raison exigée' });
+    const refus = prix({ admissible: false, motifRefus: '05:00 est déjà passé' });
+    const net = prixNet(sansRaison, refus);
+    expect(net).toMatchObject({ admissible: false, motifRefus: '05:00 est déjà passé' });
+    expect(net.frictionManquante).toBeUndefined();
+  });
+});
 
 describe('client HTTP', () => {
   it('envoie le jeton et le corps JSON', async () => {

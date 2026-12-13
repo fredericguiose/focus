@@ -313,6 +313,13 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   un ajout d'un seul jour : un engagement de `focus.yaml` ne s'arrête pas depuis l'interface
   (« « Sport » ne se répète pas à partir du 4 nov. »). L'API relit ajouts répétés et arrêts quel
   que soit leur âge (les autres exceptions : 9 jours).
+- **Changer l'heure pour la suite** (12/12) : l'API accepte `type: decale_suite` (`date`,
+  `engagement`, `heure` facultative : absente, la suite est sans heure). Ce n'est pas un type du
+  moteur : la répétition s'arrête ce jour-là (`arrete`) et reprend le même jour avec la nouvelle
+  heure (`ajoute` avec la même règle, la même préparation, la même preuve), deux exceptions jugées
+  l'une après l'autre et écrites ensemble ou pas du tout. Les jours d'avant gardent leur heure.
+  Refusé (400) pour un engagement qui ne se répète pas ce jour-là, donc pour ceux de `focus.yaml`.
+  L'interface montre le prix net sur la nuit, de l'état d'avant l'arrêt à l'état d'après la reprise.
 - **Un engagement par nom et par jour** (12/12) : ajouter un engagement déjà prévu ce jour-là
   (routine ou exception) est refusé, « « Travail » est déjà prévu le 3 nov. ». Une fois retiré, il
   peut revenir. La page Engagements crée un engagement libre avec un nom et une heure ; un nom

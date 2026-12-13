@@ -4,6 +4,7 @@ import type { EngagementAuCalendrier, EngagementAuCatalogue, JourDEngagements } 
 import {
   actionDuGeste,
   ajoutables,
+  choixDeLaPortee,
   confirmationDuGeste,
   gesteAuLacher,
   heureFacultative,
@@ -51,6 +52,7 @@ const saisie = (heure: string, creation: Partial<Saisie> = {}): Saisie => ({
   suivi: 'aucun',
   etiquette: '',
   icone: null,
+  portee: 'jour',
   ...creation,
 });
 
@@ -99,6 +101,7 @@ describe('gestes de la page Engagements', () => {
       suivi: 'aucun',
       etiquette: '',
       icone: null,
+      portee: 'jour',
     });
     expect(heureFacultative(geste)).toBe(true);
     // Incomplet : pas de nom. La fenêtre dit ce qui manque.
@@ -153,6 +156,19 @@ describe('gestes de la page Engagements', () => {
       demande: { verification: { mesure: 'coche', etiquette: 'lecture' } },
     });
     expect(actionDuGeste(geste, saisie('18:00', { libelle: 'Escalade', suivi: 'seance' }), CATALOGUE)).toMatchObject({ demande: { verification: { mesure: 'seance' } } });
+  });
+
+  it('changer l’heure d’un engagement répété : ce jour-là seulement, ou ce jour et tous les suivants', () => {
+    const lecture = engagement({ id: 'Lecture', nom: 'Lecture', origine: 'exception', heure: '2026-12-17T21:00:00Z', repete: { depuis: '2026-12-01', jours: ['mar', 'jeu'], jusqu: null } });
+    const geste = { type: 'changer_heure' as const, date: '2026-12-17', engagement: lecture };
+    expect(choixDeLaPortee(geste)).toBe(true);
+    expect(actionDuGeste(geste, saisie('19:00'), CATALOGUE)).toEqual({ type: 'exception', demande: { type: 'decale', date: '2026-12-17', engagement: 'Lecture', heure: '19:00' } });
+    expect(actionDuGeste(geste, saisie('19:00', { portee: 'suite' }), CATALOGUE)).toEqual({ type: 'suite', corps: { date: '2026-12-17', engagement: 'Lecture', heure: '19:00' } });
+    // Pour la suite, l'heure peut être retirée : il devient dû dans la journée.
+    expect(actionDuGeste(geste, saisie('', { portee: 'suite' }), CATALOGUE)).toEqual({ type: 'suite', corps: { date: '2026-12-17', engagement: 'Lecture' } });
+    // Un engagement de la configuration ne change que jour par jour.
+    expect(choixDeLaPortee({ type: 'changer_heure', date: '2026-12-17', engagement: salle })).toBe(false);
+    expect(actionDuGeste({ type: 'changer_heure', date: '2026-12-17', engagement: salle }, saisie('18:30', { portee: 'suite' }), CATALOGUE)).toMatchObject({ type: 'exception', demande: { type: 'decale' } });
   });
 
   it('arrêter une répétition : à partir du jour choisi', () => {

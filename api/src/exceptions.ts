@@ -11,7 +11,7 @@ import { ErreurApi, requeteInvalide } from './erreurs';
 import { estDateLocale } from './temps';
 import { booleenFacultatif, type Corps, dateLocale, entierFacultatif, heureLocale, texte, texteFacultatif } from './validation';
 
-const TYPES = ['ajoute', 'retire', 'decale', 'deplace', 'arrete', 'coucher', 'avancer_coucher'] as const;
+const TYPES = ['ajoute', 'retire', 'decale', 'deplace', 'arrete', 'decale_suite', 'coucher', 'avancer_coucher'] as const;
 
 const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -150,6 +150,37 @@ function lireDeplacement(corps: Corps, contexte: Contexte, moteur: Moteur): [Dem
   ];
 }
 
+/**
+ * Changer l'heure d'un engagement répété pour ce jour et tous les suivants (12/12). Ce n'est pas un
+ * type du moteur : la répétition s'arrête ce jour-là et reprend le même jour avec la nouvelle heure,
+ * deux exceptions jugées l'une après l'autre et écrites ensemble ou pas du tout. Les jours d'avant
+ * gardent l'ancienne heure. `heure` absente : la suite est sans heure.
+ */
+function lireDecalageDeLaSuite(corps: Corps, contexte: Contexte, moteur: Moteur): [DemandeException, DemandeException] {
+  const date = dateLocale(corps, 'date');
+  const engagement = texte(corps, 'engagement', 100);
+  const heure = corps.heure === undefined || corps.heure === null ? undefined : heureLocale(corps, 'heure');
+  const actuel = moteur.engagementsPrevus(contexte, date).find((e) => e.id === engagement);
+  if (!actuel?.repete) {
+    throw requeteInvalide(`« ${actuel?.nom ?? engagement} » ne se répète pas le ${dateCourte(date)} : seul un engagement répété créé hors de la configuration change pour la suite.`, { champ: 'engagement' });
+  }
+  // La préparation suit l'engagement, sauf si la demande en donne une autre.
+  const preparationDuJour = actuel.heure && actuel.reveil ? Math.round((Date.parse(actuel.heure) - Date.parse(actuel.reveil)) / 60000) : undefined;
+  const preparationMin = entierFacultatif(corps, 'preparation_min', 0, PREPARATION_MAX_MIN) ?? preparationDuJour;
+  return [
+    { type: 'arrete', date, engagement },
+    {
+      type: 'ajoute',
+      date,
+      libelle: engagement,
+      ...(heure ? { heure, ...(preparationMin !== undefined ? { preparationMin } : {}) } : {}),
+      ...(actuel.obligatoire === false ? { obligatoire: false } : {}),
+      repete: { jours: actuel.repete.jours, ...(actuel.repete.jusqu ? { jusqu: actuel.repete.jusqu } : {}) },
+      ...(actuel.verification ? { verification: actuel.verification } : {}),
+    },
+  ];
+}
+
 function vueDemande(d: DemandeException): Record<string, unknown> {
   if (d.type === 'ajoute' || d.type === 'decale') {
     const { preparationMin, ...reste } = d;
@@ -189,13 +220,15 @@ async function calculer(deps: Dependances, db: D1Database, jeton: JetonAuthentif
   // 02/12 : plus de phrase à recopier ; un ancien client qui l'envoie encore n'est pas refusé.
   const friction: FrictionFournie = raison !== undefined ? { raison } : {};
   let etapes: [Etape, ...Etape[]];
-  if (corps.type === 'deplace') {
-    const [retrait, ajout] = lireDeplacement(corps, contexte, deps.moteur);
-    // L'ajout est jugé une fois le retrait appliqué : c'est l'état dans lequel il sera enregistré.
-    const apres: Contexte = { ...contexte, exceptions: [...contexte.exceptions, { id: 'deplacement', demande: retrait, creeeLe: contexte.maintenant, pendantNuit: false }] };
+  if (corps.type === 'deplace' || corps.type === 'decale_suite') {
+    // Deux exceptions liées : un déplacement (retrait puis ajout ailleurs), ou une répétition qui
+    // change d'heure (arrêt puis reprise). La seconde est jugée une fois la première appliquée :
+    // c'est l'état dans lequel elle sera enregistrée.
+    const [premiere, seconde] = corps.type === 'deplace' ? lireDeplacement(corps, contexte, deps.moteur) : lireDecalageDeLaSuite(corps, contexte, deps.moteur);
+    const apres: Contexte = { ...contexte, exceptions: [...contexte.exceptions, { id: 'premiere', demande: premiere, creeeLe: contexte.maintenant, pendantNuit: false }] };
     etapes = [
-      { demande: retrait, prix: deps.moteur.prixException(contexte, retrait, friction) },
-      { demande: ajout, prix: deps.moteur.prixException(apres, ajout, friction) },
+      { demande: premiere, prix: deps.moteur.prixException(contexte, premiere, friction) },
+      { demande: seconde, prix: deps.moteur.prixException(apres, seconde, friction) },
     ];
   } else {
     const demande = lireDemande(corps, contexte, deps.moteur);
@@ -204,7 +237,7 @@ async function calculer(deps: Dependances, db: D1Database, jeton: JetonAuthentif
   return { contexte, version, friction, etapes };
 }
 
-/** `prix_ajout` et `demande_ajout` : seulement pour un déplacement (seconde exception, sur le jour d'arrivée). */
+/** `prix_ajout` et `demande_ajout` : seulement pour une demande en deux exceptions (déplacement : le jour d'arrivée ; `decale_suite` : la reprise). */
 function vueEtapes([premiere, seconde]: Etape[]) {
   return {
     demande: vueDemande(premiere!.demande),

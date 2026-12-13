@@ -11,6 +11,7 @@ import type {
   ActionsStatut,
   ApiFocus,
   AppBloquee,
+  CorpsDecalageSuite,
   CorpsDeplacement,
   CorpsException,
   DemandeException,
@@ -42,6 +43,7 @@ import type {
   UsageEtiquette,
 } from './contrat';
 import { ErreurFocus } from './erreur';
+import { prixNet } from './prix';
 
 const MINUTE = 60_000;
 const CIBLE_MIN = 8 * 60;
@@ -820,6 +822,32 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     }
   }
 
+  /** Comme l'API : la répétition s'arrête ce jour-là et reprend avec la nouvelle heure ; le prix est l'effet net sur la nuit. */
+  function etapesDuDecalageSuite(corps: CorpsDecalageSuite, t: number): { demandes: [DemandeException, DemandeException]; prix: PrixException } {
+    const actuel = engagementsDuJour(corps.date, exceptions).get(corps.engagement);
+    if (!actuel?.repete) {
+      throw new ErreurFocus('demande_invalide', `« ${actuel?.nom ?? majuscule(corps.engagement)} » ne se répète pas le ${dateCourte(corps.date)} : seul un engagement répété créé ici change pour la suite.`, 400);
+    }
+    const preparation = actuel.heure !== null && actuel.reveil !== null ? actuel.heure - actuel.reveil : undefined;
+    const arret: DemandeException = { type: 'arrete', date: corps.date, engagement: corps.engagement };
+    const reprise: DemandeException = {
+      type: 'ajoute',
+      date: corps.date,
+      libelle: corps.engagement,
+      ...(corps.heure ? { heure: corps.heure as HeureLocale, ...(preparation !== undefined ? { preparationMin: preparation } : {}) } : {}),
+      ...(actuel.obligatoire === false ? { obligatoire: false } : {}),
+      repete: { jours: actuel.repete.jours, ...(actuel.repete.jusqu ? { jusqu: actuel.repete.jusqu } : {}) },
+      ...(actuel.suivi ? { verification: { mesure: actuel.suivi.mesure, ...(actuel.suivi.etiquette ? { etiquette: actuel.suivi.etiquette } : {}) } } : {}),
+    };
+    const prixArret = calculerPrix(arret, t, corps.friction);
+    exceptions.push({ id: 'essai', demande: arret, creeeLe: versInstant(t), pendantNuit: false });
+    try {
+      return { demandes: [arret, reprise], prix: prixNet(prixArret, calculerPrix(reprise, t, corps.friction)) };
+    } finally {
+      exceptions.pop();
+    }
+  }
+
   /** Même ordre que le moteur : si seule la friction manque, tout le reste est admissible. */
   function frictionManquante(friction: CorpsException['friction']): string | undefined {
     const longueur = longueurRaison(friction?.raison ?? '');
@@ -1282,6 +1310,18 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
           // Décision de nuit : coucher repoussé après l'ouverture (journalisée, sans limite).
           pendantNuit: demande.type === 'coucher' && prix.friction === 'raison' && t >= ouverture(demande.nuit, exceptions),
         });
+      }),
+    prixDecalageSuite: (corps) => servir(() => etapesDuDecalageSuite(corps, maintenant()).prix),
+    decalerSuite: (corps) =>
+      servir(() => {
+        const t = maintenant();
+        const { demandes, prix } = etapesDuDecalageSuite(corps, t);
+        if (prix.frictionManquante) throw new ErreurFocus('friction_requise', prix.motifRefus ?? 'Raison exigée.', 400);
+        if (!prix.admissible) throw new ErreurFocus('exception_refusee', prix.motifRefus ?? 'Exception refusée.', 409);
+        for (const demande of demandes) {
+          compteur += 1;
+          exceptions.push({ id: `e_${compteur}`, demande, creeeLe: versInstant(t), raison: corps.friction?.raison, pendantNuit: false });
+        }
       }),
     prixDeplacement: (corps) => servir(() => etapesDuDeplacement(corps, maintenant()).prix),
     deplacer: (corps) =>

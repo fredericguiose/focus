@@ -544,6 +544,18 @@ export interface PrixDeplacement {
 }
 
 /**
+ * Changer l'heure d'un engagement répété pour ce jour et tous les suivants (`type: 'decale_suite'`).
+ * L'API arrête la répétition ce jour-là et la reprend avec la nouvelle heure, en une seule
+ * opération. `heure` absente : la suite est sans heure.
+ */
+export interface CorpsDecalageSuite {
+  date: DateLocale;
+  engagement: string;
+  heure?: string;
+  friction?: FrictionFournie;
+}
+
+/**
  * Ce dont l'interface a besoin. Les actions sur les sessions et l'enregistrement d'une exception
  * ne lisent pas le corps de la réponse : l'interface relit /v1/statut, ce qui la rend insensible
  * à la forme exacte de ces réponses.
@@ -578,6 +590,9 @@ export interface ApiFocus {
   enregistrerException(corps: CorpsException): Promise<void>;
   prixDeplacement(corps: CorpsDeplacement): Promise<PrixDeplacement>;
   deplacer(corps: CorpsDeplacement): Promise<void>;
+  /** Le prix net sur la nuit qui précède le jour : de l'heure d'avant à la nouvelle. */
+  prixDecalageSuite(corps: CorpsDecalageSuite): Promise<PrixException>;
+  decalerSuite(corps: CorpsDecalageSuite): Promise<void>;
   /** Mois « AAAA-MM » (défaut : le mois en cours). */
   engagements(mois?: string): Promise<ReponseEngagements>;
   /** L'icône d'un engagement (réglage d'affichage, sans effet sur les règles) ; null : aucune. */

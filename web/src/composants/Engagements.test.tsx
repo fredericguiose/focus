@@ -212,6 +212,33 @@ describe('page Engagements : calendrier du mois', () => {
     expect(jour('mardi 29 décembre').queryByRole('button', { name: /Lecture/ })).toBeNull();
   });
 
+  it('changer l’heure d’un engagement répété pour ce jour et les suivants : les jours d’avant gardent la leur', async () => {
+    await rendreAvecFocus(<EcranEngagements />, api());
+    fireEvent.click(screen.getByRole('button', { name: 'Engagement' }));
+    const creation = within(screen.getByRole('dialog', { name: 'Nouvel engagement' }));
+    fireEvent.change(creation.getByLabelText('Nom'), { target: { value: 'Natation' } });
+    fireEvent.change(creation.getByLabelText('Heure'), { target: { value: '18:00' } });
+    fireEvent.click(creation.getByRole('button', { name: 'mardi' }));
+    fireEvent.click(creation.getByRole('button', { name: 'jeudi' }));
+    await avancer(400);
+    fireEvent.click(creation.getByRole('button', { name: 'Ajouter' }));
+    await vider();
+
+    fireEvent.click(jour('jeudi 17 décembre').getByRole('button', { name: 'Natation à 18:00, prévu' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Changer l’heure ce jour-là' }));
+    await avancer(400);
+    const fenetre = within(screen.getByRole('dialog', { name: 'Changer l’heure de Natation' }));
+    fireEvent.click(fenetre.getByRole('radio', { name: 'Ce jour et les suivants' }));
+    fireEvent.change(fenetre.getByLabelText('Heure'), { target: { value: '19:30' } });
+    await avancer(400);
+    fireEvent.change(fenetre.getByLabelText(/Raison/), { target: { value: RAISON } });
+    fireEvent.click(fenetre.getByRole('button', { name: 'Changer l’heure' }));
+    await vider();
+    expect(jour('mardi 15 décembre').getByRole('button', { name: 'Natation à 18:00, prévu' })).toBeTruthy();
+    expect(jour('jeudi 17 décembre').getByRole('button', { name: 'Natation à 19:30, prévu' })).toBeTruthy();
+    expect(jour('mardi 29 décembre').getByRole('button', { name: 'Natation à 19:30, prévu' })).toBeTruthy();
+  });
+
   it('un engagement de la configuration ne s’arrête pas depuis la page ; sa fiche dit ses jours', async () => {
     await rendreAvecFocus(<EcranEngagements />, api());
     fireEvent.click(jour('mercredi 9 décembre').getByRole('button', { name: 'Sport à 06:00, à venir' }));

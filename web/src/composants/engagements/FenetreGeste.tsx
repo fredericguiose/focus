@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { DateLocale, EngagementAuCatalogue, PrixException } from '@/api/contrat';
 import { versErreurFocus } from '@/api/erreur';
 import { ApercuPrix } from '@/composants/ApercuPrix';
@@ -17,6 +18,7 @@ import {
   type Action,
   actionDuGeste,
   avecHeure,
+  choixDeLaPortee,
   confirmationDuGeste,
   type Geste,
   heureFacultative,
@@ -46,7 +48,12 @@ function usePrix(action: Action | null) {
     let annule = false;
     const id = setTimeout(() => {
       const a = JSON.parse(cle) as Action;
-      const prix = a.type === 'deplacement' ? api.prixDeplacement(a.corps).then((p) => [p.retrait, p.ajout]) : api.prixException({ demande: a.demande }).then((p) => [p]);
+      const prix =
+        a.type === 'deplacement'
+          ? api.prixDeplacement(a.corps).then((p) => [p.retrait, p.ajout])
+          : a.type === 'suite'
+            ? api.prixDecalageSuite(a.corps).then((p) => [p])
+            : api.prixException({ demande: a.demande }).then((p) => [p]);
       prix.then(
         (p) => {
           if (!annule) setEtat({ cle, prix: p, erreur: null });
@@ -105,6 +112,7 @@ function Contenu({
       const fournie = raisonExigee ? { raison: raison.trim() } : undefined;
       // Un déplacement est écrit en une seule opération par l'API : tout, ou rien.
       if (action.type === 'deplacement') await api.deplacer({ ...action.corps, friction: fournie });
+      else if (action.type === 'suite') await api.decalerSuite({ ...action.corps, friction: fournie });
       else await api.enregistrerException({ demande: action.demande, friction: fournie });
       // L'icône est un réglage d'affichage à part : son échec n'annule pas l'engagement créé.
       if (geste.type === 'creer' && saisie.icone && action.type === 'exception' && action.demande.type === 'ajoute') {
@@ -131,14 +139,30 @@ function Contenu({
       {geste.type === 'creer' ? (
         <ChampsCreation saisie={saisie} modifier={modifier} catalogue={catalogue} aujourdhui={aujourdhui} desactive={envoi} />
       ) : avecHeure(geste) ? (
-        <div className="flex items-center justify-between gap-4">
-          <div className="grid gap-0.5">
-            <Label htmlFor="geste-heure">Heure</Label>
-            {heureFacultative(geste) ? <span className="text-muted-foreground text-xs">Vide : sans heure, il ne fixe pas le réveil.</span> : null}
-            {geste.type === 'changer_heure' && geste.engagement.obligatoire ? <span className="text-muted-foreground text-xs">Obligatoire : une raison est demandée.</span> : null}
+        <>
+          {choixDeLaPortee(geste) ? (
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              aria-label="Jours concernés"
+              value={saisie.portee}
+              onValueChange={(v) => (v ? modifier({ portee: v as Saisie['portee'] }) : undefined)}
+              disabled={envoi}
+              className="grid w-full grid-cols-2"
+            >
+              <ToggleGroupItem value="jour">Ce jour-là</ToggleGroupItem>
+              <ToggleGroupItem value="suite">Ce jour et les suivants</ToggleGroupItem>
+            </ToggleGroup>
+          ) : null}
+          <div className="flex items-center justify-between gap-4">
+            <div className="grid gap-0.5">
+              <Label htmlFor="geste-heure">Heure</Label>
+              {heureFacultative(geste) || saisie.portee === 'suite' ? <span className="text-muted-foreground text-xs">Vide : sans heure, il ne fixe pas le réveil.</span> : null}
+              {geste.type === 'changer_heure' && geste.engagement.obligatoire ? <span className="text-muted-foreground text-xs">Obligatoire : une raison est demandée.</span> : null}
+            </div>
+            <Input id="geste-heure" type="time" value={saisie.heure} onChange={(e) => modifier({ heure: e.target.value })} disabled={envoi} className="w-28 shrink-0 tabular-nums" />
           </div>
-          <Input id="geste-heure" type="time" value={saisie.heure} onChange={(e) => modifier({ heure: e.target.value })} disabled={envoi} className="w-28 shrink-0 tabular-nums" />
-        </div>
+        </>
       ) : null}
       {erreurPrix ? null : <ApercuPrix prix={prix ?? dernier} calcul={calcul} fuseau={fuseau} vide={inchangee ? 'Choisissez une autre heure.' : manque ?? undefined} />}
       {raisonExigee ? <FrictionNuit raison={raison} onRaison={setRaison} desactive={envoi} /> : null}
