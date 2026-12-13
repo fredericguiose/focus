@@ -1,5 +1,6 @@
 import { DndContext, type DragEndEvent, DragOverlay, type DragStartEvent, type Modifier, PointerSensor, pointerWithin, useSensor, useSensors } from '@dnd-kit/core';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { toast } from 'sonner';
 import { useEffect, useState } from 'react';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -43,15 +44,16 @@ function Bilan({ reponse, sousLeTitre }: { reponse: ReponseEngagements; sousLeTi
   );
 }
 
+/** La couleur dit l'état ; l'icône, elle, est celle de l'engagement. */
 function Legende() {
   return (
     <ul aria-label="Légende" className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
       {LEGENDE.map((etat) => {
-        const { icone: Icone, pastille, libelle } = ETATS[etat];
+        const { pastille, libelle, barre } = ETATS[etat];
         return (
           <li key={etat} className="flex items-center gap-1.5">
-            <span className={cn('flex size-4 items-center justify-center rounded', pastille)}>
-              <Icone className="size-2.5" strokeWidth={3} aria-hidden />
+            <span className={cn('rounded px-1.5 py-0.5 text-[0.6875rem] leading-none font-medium', pastille, barre && 'decoration-muted-foreground/60 line-through')} aria-hidden>
+              Aa
             </span>
             {libelle}
           </li>
@@ -110,6 +112,14 @@ export function EcranEngagements() {
     };
   }, [api, mois, relecture]);
 
+  // L'icône d'un engagement vaut pour tous ses jours : on relit le mois une fois enregistrée.
+  const choisirIcone = (engagement: string, icone: string | null) => {
+    api.choisirIcone(engagement, icone).then(
+      () => setRelecture((n) => n + 1),
+      (e: unknown) => toast.error('Icône non enregistrée', { description: versErreurFocus(e).message }),
+    );
+  };
+
   // Changer de mois : la liste du mois compact repart du jour par défaut de ce mois.
   const allerAu = (m: string | undefined) => {
     setMois(m);
@@ -166,6 +176,12 @@ export function EcranEngagements() {
           ) : null}
         </div>
         {reponse && !enAttente ? <Bilan reponse={reponse} sousLeTitre={compact} /> : null}
+        {/* Créer sans chercher le jour dans la grille : il se choisit dans la fenêtre (aujourd'hui par défaut). */}
+        {reponse && !compact ? (
+          <Button size="sm" className={cn(!enAttente && bilanDuMois(reponse).length > 0 ? '' : 'ml-auto')} onClick={() => setGeste({ type: 'creer', date: reponse.aujourdhui })}>
+            <Plus /> Engagement
+          </Button>
+        ) : null}
       </div>
 
       {erreur ? (
@@ -178,9 +194,18 @@ export function EcranEngagements() {
         <DndContext sensors={capteurs} collisionDetection={pointerWithin} modifiers={[sousLePointeur]} onDragStart={auDebut} onDragEnd={aLaFin} onDragCancel={() => setGlisse(null)}>
           <div key={reponse.mois} className={cn('animate-in fade-in-0 transition-opacity duration-200', enAttente && 'pointer-events-none opacity-50')}>
             {compact ? (
-              <MoisCompact reponse={reponse} fuseau={fuseau} choisi={jourChoisi} surChoix={setJourChoisi} aDeplacer={aDeplacer} surDeplacement={setADeplacer} surGeste={setGeste} />
+              <MoisCompact
+                reponse={reponse}
+                fuseau={fuseau}
+                choisi={jourChoisi}
+                surChoix={setJourChoisi}
+                aDeplacer={aDeplacer}
+                surDeplacement={setADeplacer}
+                surGeste={setGeste}
+                surIcone={choisirIcone}
+              />
             ) : (
-              <CalendrierMois reponse={reponse} fuseau={fuseau} glisse={glisse} surGeste={setGeste} />
+              <CalendrierMois reponse={reponse} fuseau={fuseau} glisse={glisse} surGeste={setGeste} surIcone={choisirIcone} />
             )}
           </div>
           <DragOverlay dropAnimation={null}>
@@ -205,6 +230,7 @@ export function EcranEngagements() {
         geste={geste}
         catalogue={reponse?.catalogue ?? []}
         fuseau={fuseau}
+        aujourdhui={reponse?.aujourdhui ?? ''}
         surTermine={(fait) => {
           setGeste(null);
           if (!fait) return;

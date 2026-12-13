@@ -5,16 +5,14 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import type { EngagementAuCatalogue, PrixException } from '@/api/contrat';
+import type { DateLocale, EngagementAuCatalogue, PrixException } from '@/api/contrat';
 import { versErreurFocus } from '@/api/erreur';
 import { ApercuPrix } from '@/composants/ApercuPrix';
 import { FenetreAdaptative } from '@/composants/FenetreAdaptative';
 import { FrictionNuit } from '@/composants/FrictionNuit';
+import { ChampsCreation } from './ChampsCreation';
 import { useFocus } from '@/hooks/useFocus';
 import { validerFriction } from '@/lib/decisionNuit';
-import { PREPARATIONS_MIN, reveilDe } from '@/lib/engagement';
 import {
   type Action,
   actionDuGeste,
@@ -24,7 +22,8 @@ import {
   heureFacultative,
   heureInitiale,
   joursDuGeste,
-  LIBELLE_MAX,
+  manqueALaCreation,
+  resumeDeLaCreation,
   type Saisie,
   saisieInitiale,
   titreDuGeste,
@@ -67,7 +66,19 @@ function usePrix(action: Action | null) {
   return { prix: aJour ? etat.prix : null, dernier: calcul ? etat.prix : null, erreur: aJour ? etat.erreur : null, calcul };
 }
 
-function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catalogue: EngagementAuCatalogue[]; fuseau: string; surTermine: (fait: boolean) => void }) {
+function Contenu({
+  geste,
+  catalogue,
+  fuseau,
+  aujourdhui,
+  surTermine,
+}: {
+  geste: Geste;
+  catalogue: EngagementAuCatalogue[];
+  fuseau: string;
+  aujourdhui: DateLocale;
+  surTermine: (fait: boolean) => void;
+}) {
   const { api, rafraichir } = useFocus();
   const [saisie, setSaisie] = useState(() => saisieInitiale(geste, catalogue, fuseau));
   const modifier = (partie: Partial<Saisie>) => setSaisie((s) => ({ ...s, ...partie }));
@@ -78,7 +89,8 @@ function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catal
   // Changer l'heure pour la même heure ne change rien : rien à valider.
   const inchangee = geste.type === 'changer_heure' && saisie.heure === heureInitiale(geste, catalogue, fuseau);
   const action = inchangee ? null : actionDuGeste(geste, saisie, catalogue);
-  const reveil = geste.type === 'creer' ? reveilDe(saisie.heure, saisie.preparationMin) : null;
+  // Création incomplète : la fenêtre dit ce qui manque à la place de l'effet sur la nuit.
+  const manque = geste.type === 'creer' ? manqueALaCreation(saisie) : null;
   const { prix, dernier, erreur: erreurPrix, calcul } = usePrix(action);
   const raisonExigee = prix?.some((p) => p.friction === 'raison') ?? false;
   const friction = validerFriction(raison);
@@ -94,7 +106,11 @@ function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catal
       // Un déplacement est écrit en une seule opération par l'API : tout, ou rien.
       if (action.type === 'deplacement') await api.deplacer({ ...action.corps, friction: fournie });
       else await api.enregistrerException({ demande: action.demande, friction: fournie });
-      toast.success(confirmationDuGeste(geste, saisie), { description: joursDuGeste(geste) });
+      // L'icône est un réglage d'affichage à part : son échec n'annule pas l'engagement créé.
+      if (geste.type === 'creer' && saisie.icone && action.type === 'exception' && action.demande.type === 'ajoute') {
+        await api.choisirIcone(action.demande.libelle, saisie.icone).catch(() => toast.error('Icône non enregistrée'));
+      }
+      toast.success(confirmationDuGeste(geste, saisie), { description: geste.type === 'creer' ? resumeDeLaCreation(saisie) : joursDuGeste(geste) });
       await rafraichir();
       surTermine(true);
     } catch (e) {
@@ -113,12 +129,8 @@ function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catal
       }}
     >
       {geste.type === 'creer' ? (
-        <div className="grid gap-2">
-          <Label htmlFor="geste-nom">Nom</Label>
-          <Input id="geste-nom" value={saisie.libelle} onChange={(e) => modifier({ libelle: e.target.value })} placeholder="ex. Dentiste" maxLength={LIBELLE_MAX} autoComplete="off" disabled={envoi} />
-        </div>
-      ) : null}
-      {avecHeure(geste) ? (
+        <ChampsCreation saisie={saisie} modifier={modifier} catalogue={catalogue} aujourdhui={aujourdhui} desactive={envoi} />
+      ) : avecHeure(geste) ? (
         <div className="flex items-center justify-between gap-4">
           <div className="grid gap-0.5">
             <Label htmlFor="geste-heure">Heure</Label>
@@ -128,45 +140,7 @@ function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catal
           <Input id="geste-heure" type="time" value={saisie.heure} onChange={(e) => modifier({ heure: e.target.value })} disabled={envoi} className="w-28 shrink-0 tabular-nums" />
         </div>
       ) : null}
-      {geste.type === 'creer' ? (
-        <>
-          <div className="grid gap-2">
-            <div className="flex items-baseline justify-between gap-3">
-              <Label id="geste-preparation">Préparation</Label>
-              {/* Ce que la préparation règle, dit par son résultat. */}
-              <span className="text-muted-foreground text-xs tabular-nums" aria-live="polite">
-                {reveil ? `Réveil à ${reveil.reveil}${reveil.veille ? ' (la veille)' : ''}` : 'Temps entre le réveil et l’heure'}
-              </span>
-            </div>
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              aria-labelledby="geste-preparation"
-              value={String(saisie.preparationMin)}
-              onValueChange={(v) => (v ? modifier({ preparationMin: Number(v) }) : undefined)}
-              disabled={envoi}
-              className="grid w-full grid-cols-5"
-            >
-              {PREPARATIONS_MIN.map((m) => (
-                <ToggleGroupItem key={m} value={String(m)} aria-label={`${m} minutes`} className="tabular-nums">
-                  {m}
-                  <span className="text-muted-foreground text-xs">min</span>
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <div className="grid gap-0.5">
-              <Label htmlFor="geste-facultatif">Facultatif</Label>
-              <span id="geste-facultatif-aide" className="text-muted-foreground text-xs">
-                Y renoncer ne demandera pas de raison.
-              </span>
-            </div>
-            <Switch id="geste-facultatif" aria-describedby="geste-facultatif-aide" checked={saisie.facultatif} onCheckedChange={(facultatif) => modifier({ facultatif })} disabled={envoi} />
-          </div>
-        </>
-      ) : null}
-      {erreurPrix ? null : <ApercuPrix prix={prix ?? dernier} calcul={calcul} fuseau={fuseau} vide={inchangee ? 'Choisissez une autre heure.' : undefined} />}
+      {erreurPrix ? null : <ApercuPrix prix={prix ?? dernier} calcul={calcul} fuseau={fuseau} vide={inchangee ? 'Choisissez une autre heure.' : manque ?? undefined} />}
       {raisonExigee ? <FrictionNuit raison={raison} onRaison={setRaison} desactive={envoi} /> : null}
       {erreur || erreurPrix ? (
         <Alert variant="destructive">
@@ -187,10 +161,23 @@ function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catal
 }
 
 /** Confirmation d'un geste de la page Engagements : saisie (heure ; nom et préparation pour un nouvel engagement), effet sur la nuit, raison si elle est exigée. */
-export function FenetreGeste({ geste, catalogue, fuseau, surTermine }: { geste: Geste | null; catalogue: EngagementAuCatalogue[]; fuseau: string; surTermine: (fait: boolean) => void }) {
+export function FenetreGeste({
+  geste,
+  catalogue,
+  fuseau,
+  aujourdhui,
+  surTermine,
+}: {
+  geste: Geste | null;
+  catalogue: EngagementAuCatalogue[];
+  fuseau: string;
+  /** Premier jour qu'on peut choisir pour un nouvel engagement. */
+  aujourdhui: DateLocale;
+  surTermine: (fait: boolean) => void;
+}) {
   return (
     <FenetreAdaptative etroite ouverte={geste !== null} surChangement={(o) => !o && surTermine(false)} titre={geste ? titreDuGeste(geste) : ''} description={geste ? joursDuGeste(geste) : undefined}>
-      {geste ? <Contenu key={JSON.stringify(geste)} geste={geste} catalogue={catalogue} fuseau={fuseau} surTermine={surTermine} /> : null}
+      {geste ? <Contenu key={JSON.stringify(geste)} geste={geste} catalogue={catalogue} fuseau={fuseau} aujourdhui={aujourdhui} surTermine={surTermine} /> : null}
     </FenetreAdaptative>
   );
 }

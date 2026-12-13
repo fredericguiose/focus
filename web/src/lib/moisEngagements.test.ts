@@ -12,6 +12,9 @@ const e = (id: string, etat: EngagementAuCalendrier['etat'], heure: string | nul
   verifiable: id !== 'cours',
   etat,
   deplace_de: null,
+  repete: null,
+  suivi: null,
+  icone: null,
 });
 
 describe('mois de la page Engagements', () => {
@@ -33,9 +36,9 @@ describe('mois de la page Engagements', () => {
       mois: '2026-12',
       aujourdhui: '2026-12-03',
       catalogue: [
-        { id: 'salle', nom: 'Salle', verifiable: true, heure: '17:00', preparation_min: 30 },
-        { id: 'cours', nom: 'Cours', verifiable: false, heure: null, preparation_min: null },
-        { id: 'maths', nom: 'Maths', verifiable: true, heure: null, preparation_min: null },
+        { id: 'salle', nom: 'Salle', verifiable: true, heure: '17:00', preparation_min: 30, jours: [], suivi: null, icone: null },
+        { id: 'cours', nom: 'Cours', verifiable: false, heure: null, preparation_min: null, jours: [], suivi: null, icone: null },
+        { id: 'maths', nom: 'Maths', verifiable: true, heure: null, preparation_min: null, jours: [], suivi: null, icone: null },
       ],
       jours: [
         { date: '2026-11-30', modifiable: false, engagements: [e('salle', 'saute_non_declare'), e('maths', 'fait')] },

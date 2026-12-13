@@ -8,9 +8,10 @@ import { dansLeMois, jourInitial, trierParHeure } from '@/lib/moisEngagements';
 import { formaterDate, formaterHeure } from '@/lib/temps';
 import { cn } from '@/lib/utils';
 import { AjouterAuJour } from './AjouterAuJour';
-import type { EngagementGlisse } from './CalendrierMois';
+import type { EngagementGlisse, SurIcone } from './CalendrierMois';
 import { ETATS, etatAffiche } from './etats';
 import { FicheEngagement } from './FicheEngagement';
+import { IconeEngagement, initiale } from './IconeEngagement';
 
 const INITIALES = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const POINTS_MAX = 4;
@@ -80,6 +81,7 @@ function Ligne({
   fuseau,
   surGeste,
   surDeplacement,
+  surIcone,
 }: {
   jour: JourDEngagements;
   engagement: EngagementAuCalendrier;
@@ -87,16 +89,28 @@ function Ligne({
   fuseau: string;
   surGeste: (g: Geste) => void;
   surDeplacement: (e: EngagementGlisse) => void;
+  surIcone: SurIcone;
 }) {
   const mobile = modifiable(engagement, jour);
   const etat = etatAffiche(engagement, jour.date, reponse.aujourdhui);
-  const { icone: Icone, pastille, libelle, barre } = ETATS[etat];
+  const { pastille, libelle, barre } = ETATS[etat];
   return (
     <li>
-      <FicheEngagement jour={jour} engagement={engagement} etat={etat} fuseau={fuseau} modifiable={mobile} surGeste={surGeste} surDeplacer={() => surDeplacement({ date: jour.date, engagement })}>
+      <FicheEngagement
+        jour={jour}
+        engagement={engagement}
+        etat={etat}
+        fuseau={fuseau}
+        modifiable={mobile}
+        modele={reponse.catalogue.find((c) => c.id === engagement.id)}
+        surGeste={surGeste}
+        surDeplacer={() => surDeplacement({ date: jour.date, engagement })}
+        surIcone={surIcone}
+      >
         <button type="button" className="bg-card focus-visible:ring-ring/60 flex w-full min-w-0 items-center gap-3 rounded-xl border p-2.5 text-left outline-none focus-visible:ring-2">
-          <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', pastille)}>
-            <Icone className="size-4" strokeWidth={2.5} aria-hidden />
+          {/* La couleur dit l'état ; dedans, l'icône de l'engagement, à défaut son initiale. */}
+          <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg text-sm font-semibold', pastille)} aria-hidden>
+            <IconeEngagement nom={engagement.icone} className="size-4" secours={initiale(engagement.nom)} />
           </span>
           <span className="grid min-w-0 flex-1">
             <span className={cn('truncate font-medium', barre && 'decoration-muted-foreground/60 line-through')}>{engagement.nom}</span>
@@ -126,6 +140,7 @@ export function MoisCompact({
   aDeplacer,
   surDeplacement,
   surGeste,
+  surIcone,
 }: {
   reponse: ReponseEngagements;
   fuseau: string;
@@ -136,6 +151,7 @@ export function MoisCompact({
   aDeplacer: EngagementGlisse | null;
   surDeplacement: (e: EngagementGlisse | null) => void;
   surGeste: (g: Geste) => void;
+  surIcone: SurIcone;
 }) {
   const calendrier = useRef<HTMLDivElement>(null);
   // Le calendrier est peut-être sorti de l'écran (liste longue) : on y ramène pour choisir le jour.
@@ -193,7 +209,7 @@ export function MoisCompact({
           ) : (
             <ul className="grid gap-2">
               {trierParHeure(jour.engagements).map((e) => (
-                <Ligne key={e.id} jour={jour} engagement={e} reponse={reponse} fuseau={fuseau} surGeste={surGeste} surDeplacement={surDeplacement} />
+                <Ligne key={e.id} jour={jour} engagement={e} reponse={reponse} fuseau={fuseau} surGeste={surGeste} surDeplacement={surDeplacement} surIcone={surIcone} />
               ))}
             </ul>
           )}

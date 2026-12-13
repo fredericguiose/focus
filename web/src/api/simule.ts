@@ -3,7 +3,7 @@
 // journée simulée suive celle de la personne qui développe. Ce n'est pas le moteur : seules les
 // règles visibles par l'interface (§3.4 exceptions, §4.5 sessions) sont reproduites, simplifiées.
 import { dettesHebdomadaires, nuitsDeLaSemaine, SEMAINES_DE_BILAN, semaineAffichee } from '../../../core/src/dette';
-import { dateCourte } from '../../../core/src/temps';
+import { dateCourte, JOURS_SEMAINE, jourSemaine } from '../../../core/src/temps';
 import type { DateLocale, HeureLocale } from '../../../core/src/types';
 import { RAISON_MIN, longueurRaison } from '@/lib/decisionNuit';
 import { ajouterJours, dateLocale, formaterDuree, formaterHeure, heureLocale, instantLocal, jourDeSemaine, versInstant } from '@/lib/temps';
@@ -27,7 +27,9 @@ import type {
   PrixException,
   RegulariteCouchers,
   RegulariteLevers,
+  RepetitionAffichee,
   ReponseEngagements,
+  Suivi,
   ReponseStatut,
   ReponseTaches,
   SessionOuverte,
@@ -272,6 +274,8 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
   const phaseVoulue = options.scenario === 'dette' ? 'soiree' : options.phase;
   const faits: FaitsSimules = { ...(phaseVoulue ? FAITS_PAR_PHASE[phaseVoulue] : FAITS_PAR_DEFAUT), ...options.faits };
   const exceptions: Exception[] = [];
+  /** Icône choisie pour chaque engagement (réglage d'affichage). */
+  const icones: Record<string, string> = {};
   let decalage = 0;
   const maintenant = () => horloge() + decalage;
   if (options.scenario === 'dette') decalage = ouverture(dateCourante(horloge()), exceptions) + 10 * MINUTE - horloge();
@@ -297,6 +301,20 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     reveil: number | null;
     obligatoire: boolean;
     origine: 'routine' | 'exception';
+    /** Engagement répété créé depuis l'interface : sa règle. */
+    repete?: RepetitionAffichee;
+    /** Preuve portée par l'ajout. */
+    suivi?: Suivi;
+  }
+
+  /** Comme le moteur : un ajout répété vaut chaque jour de sa règle, un arrêt vaut pour toute la suite. */
+  function concerne(d: DemandeException, date: DateLocale): boolean {
+    if (!('date' in d)) return false;
+    if (d.type === 'arrete') return date >= d.date;
+    if (d.type === 'ajoute' && d.repete) {
+      return date >= d.date && (d.repete.jusqu === undefined || date <= d.repete.jusqu) && d.repete.jours.includes(jourSemaine(date));
+    }
+    return d.date === date;
   }
 
   function engagementsDuJour(date: DateLocale, liste: Exception[]): Map<string, EngagementDuJour> {
@@ -308,14 +326,28 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       resultat.set(id, { nom: e.nom, heure, reveil: heure === null ? null : heure - e.preparationMin, obligatoire: e.obligatoire, origine: 'routine' });
     }
     for (const { demande: d } of liste) {
-      if (d.type === 'ajoute' && d.date === date) {
+      if (!concerne(d, date)) continue;
+      if (d.type === 'ajoute') {
+        // Un engagement par nom et par jour : déjà là, il n'est pas doublé.
+        if (resultat.has(d.libelle)) continue;
         const heure = d.heure ? enMinutes(d.heure) : null;
         const reveil = d.reveil ? enMinutes(d.reveil) : heure === null ? null : heure - (d.preparationMin ?? 0);
         // Un engagement connu ajouté un autre jour (séance déplacée) garde son nom.
-        resultat.set(d.libelle, { nom: ENGAGEMENTS[d.libelle]?.nom ?? d.libelle, heure, reveil, obligatoire: d.obligatoire ?? true, origine: 'exception' });
-      } else if (d.type === 'retire' && d.date === date) {
+        resultat.set(d.libelle, {
+          nom: ENGAGEMENTS[d.libelle]?.nom ?? d.libelle,
+          heure,
+          reveil,
+          obligatoire: d.obligatoire ?? true,
+          origine: 'exception',
+          ...(d.repete ? { repete: { depuis: d.date, jours: d.repete.jours, jusqu: d.repete.jusqu ?? null } } : {}),
+          ...(d.verification ? { suivi: { mesure: d.verification.mesure, etiquette: d.verification.etiquette ?? null } } : {}),
+        });
+      } else if (d.type === 'arrete') {
+        // Seule la répétition s'arrête : la routine et un ajout d'un seul jour ne sont pas touchés.
+        if (resultat.get(d.engagement)?.repete) resultat.delete(d.engagement);
+      } else if (d.type === 'retire') {
         resultat.delete(d.engagement);
-      } else if (d.type === 'decale' && d.date === date) {
+      } else if (d.type === 'decale') {
         const e = resultat.get(d.engagement);
         if (e) {
           const heure = enMinutes(d.heure);
@@ -729,10 +761,33 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     if (!dateOk || heures.some((h) => !HEURE_VALIDE.test(h))) {
       throw new ErreurFocus('demande_invalide', 'Demande invalide : date ou heure mal formée.', 400);
     }
-    // Sans heure : seulement un engagement connu (sa preuve reste due ce jour-là), comme l'API.
-    if (d.type === 'ajoute' && (!d.libelle.trim() || (!d.heure && !d.reveil && !ENGAGEMENTS[d.libelle]))) {
-      throw new ErreurFocus('demande_invalide', 'Demande invalide : libellé et heure (ou réveil) requis.', 400);
+    // Sans heure : accepté, l'engagement est dû dans la journée (comme l'API).
+    if (d.type === 'ajoute' && !d.libelle.trim()) throw new ErreurFocus('demande_invalide', 'Demande invalide : libellé requis.', 400);
+    if (d.type === 'ajoute' && d.repete && d.repete.jours.length === 0) throw new ErreurFocus('demande_invalide', 'Demande invalide : la répétition demande au moins un jour.', 400);
+    if (d.type === 'ajoute' && d.verification && (d.verification.mesure === 'coche') !== (d.verification.etiquette !== undefined)) {
+      throw new ErreurFocus('demande_invalide', 'Demande invalide : une étiquette va avec une tâche cochée, et seulement avec elle.', 400);
     }
+  }
+
+  /** Comme l'API : un ajout répété commence à son premier jour dû, celui que le prix juge. */
+  function normaliser(d: DemandeException): DemandeException {
+    if (d.type !== 'ajoute' || !d.repete) return d;
+    for (let i = 0; i < 7; i++) {
+      const jour = ajouterJours(d.date, i);
+      if (d.repete.jours.includes(jourSemaine(jour))) return { ...d, date: jour };
+    }
+    return d;
+  }
+
+  /** Engagements répétés dus par défaut ce jour-là (sans regarder ce qui a été retiré le jour même). */
+  function repetesDuJour(date: DateLocale, liste: Exception[]): Map<string, Extract<DemandeException, { type: 'ajoute' }>> {
+    const actifs = new Map<string, Extract<DemandeException, { type: 'ajoute' }>>();
+    for (const { demande: d } of liste) {
+      if (!concerne(d, date)) continue;
+      if (d.type === 'ajoute' && d.repete && !actifs.has(d.libelle)) actifs.set(d.libelle, d);
+      else if (d.type === 'arrete') actifs.delete(d.engagement);
+    }
+    return actifs;
   }
 
   /** Déplacement : retrait marqué « vers », ajout marqué « de » ; l'ajout est jugé une fois le retrait appliqué. */
@@ -742,7 +797,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     if (engagementsDuJour(corps.vers, exceptions).has(corps.engagement)) {
       throw new ErreurFocus('demande_invalide', `« ${actuel?.nom ?? majuscule(corps.engagement)} » est déjà prévu le ${dateCourte(corps.vers)}`, 400);
     }
-    const preparation = ENGAGEMENTS[corps.engagement]?.preparationMin;
+    const preparation = actuel && actuel.heure !== null && actuel.reveil !== null ? actuel.heure - actuel.reveil : ENGAGEMENTS[corps.engagement]?.preparationMin;
     const retrait: DemandeException = { type: 'retire', date: corps.date, engagement: corps.engagement, vers: corps.vers };
     const ajout: DemandeException = {
       type: 'ajoute',
@@ -751,6 +806,8 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       de: corps.date,
       ...(corps.heure ? { heure: corps.heure as HeureLocale, ...(preparation !== undefined ? { preparationMin: preparation } : {}) } : {}),
       ...(actuel?.obligatoire === false ? { obligatoire: false } : {}),
+      // Un engagement créé depuis l'interface emporte sa preuve.
+      ...(!ENGAGEMENTS[corps.engagement] && actuel?.suivi ? { verification: { mesure: actuel.suivi.mesure, ...(actuel.suivi.etiquette ? { etiquette: actuel.suivi.etiquette } : {}) } } : {}),
     };
     const prixRetrait = calculerPrix(retrait, t, corps.friction);
     exceptions.push({ id: 'essai', demande: retrait, creeeLe: versInstant(t), pendantNuit: false });
@@ -816,6 +873,15 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
 
   function calculerPrix(demande: DemandeException, t: number, friction?: CorpsException['friction']): PrixException {
     verifierDemande(demande);
+    if (demande.type === 'arrete') {
+      // Comme le moteur : jugé comme le retrait de la première occurrence à partir de la date.
+      const jours = Array.from({ length: 7 }, (_, i) => ajouterJours(demande.date, i));
+      const premier = jours.find((jour) => engagementsDuJour(jour, exceptions).get(demande.engagement)?.repete);
+      const prix = calculerPrix({ type: 'retire', date: premier ?? demande.date, engagement: demande.engagement }, t, friction);
+      if (premier) return prix;
+      const { frictionManquante: _sans, ...reste } = prix;
+      return { ...reste, admissible: false, friction: 'aucune', motifRefus: `« ${majuscule(demande.engagement)} » ne se répète pas à partir du ${dateCourte(demande.date)}` };
+    }
     const duJour = prixDuJour(demande, t, friction);
     if (duJour) return duJour;
     const nuit = nuitDe(demande);
@@ -847,9 +913,13 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       if (!e) return refus(`pas d'engagement « ${majuscule(demande.engagement)} » le ${dateCourte(demande.date)}`);
     }
     if (coucherApres <= coucherAvant && leverApres <= leverAvant) {
-      if (!decaleUnObligatoire(demande)) return { ...base, admissible: true, friction: 'aucune', resserre: true };
+      // Sans effet sur la nuit, une raison reste due pour renoncer à un engagement obligatoire (même
+      // sans heure) ou pour changer son heure, comme dans le moteur.
+      const renonce = demande.type === 'retire' && engagementsDuJour(demande.date, exceptions).get(demande.engagement)?.obligatoire !== false;
+      const resserre = demande.type !== 'retire';
+      if (!renonce && !decaleUnObligatoire(demande)) return { ...base, admissible: true, friction: 'aucune', resserre };
       const manque = frictionManquante(friction);
-      return { ...base, admissible: manque === undefined, ...(manque ? { motifRefus: manque, frictionManquante: true } : {}), friction: 'raison', resserre: true };
+      return { ...base, admissible: manque === undefined, ...(manque ? { motifRefus: manque, frictionManquante: true } : {}), friction: 'raison', resserre };
     }
 
     const sommeil = (leverApres - coucherApres) / MINUTE;
@@ -1186,22 +1256,23 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         sessions = sessions.filter((x) => x !== s);
       }),
 
-    prixException: (corps: CorpsException) => servir(() => calculerPrix(corps.demande, maintenant(), corps.friction)),
+    prixException: (corps: CorpsException) => servir(() => calculerPrix(normaliser(corps.demande), maintenant(), corps.friction)),
 
     enregistrerException: (corps) =>
       servir(() => {
         const t = maintenant();
-        const prix = calculerPrix(corps.demande, t, corps.friction);
+        const demande = normaliser(corps.demande);
+        const prix = calculerPrix(demande, t, corps.friction);
         if (prix.frictionManquante) throw new ErreurFocus('friction_requise', prix.motifRefus ?? 'Raison exigée.', 400);
         if (!prix.admissible) throw new ErreurFocus('exception_refusee', prix.motifRefus ?? 'Exception refusée.', 409);
         compteur += 1;
         exceptions.push({
           id: `e_${compteur}`,
-          demande: copie(corps.demande),
+          demande: copie(demande),
           creeeLe: versInstant(t),
           raison: corps.friction?.raison,
           // Décision de nuit : coucher repoussé après l'ouverture (journalisée, sans limite).
-          pendantNuit: corps.demande.type === 'coucher' && prix.friction === 'raison' && t >= ouverture(corps.demande.nuit, exceptions),
+          pendantNuit: demande.type === 'coucher' && prix.friction === 'raison' && t >= ouverture(demande.nuit, exceptions),
         });
       }),
     prixDeplacement: (corps) => servir(() => etapesDuDeplacement(corps, maintenant()).prix),
@@ -1232,11 +1303,19 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         const jours = Array.from({ length: nombre }, (_, n) => {
           const date = ajouterJours(debut, n);
           const passe = date < aujourdhui;
-          const etatDe = (id: string, obligatoire: boolean, retire: boolean): EtatEngagement => {
-            if (!VERIFIES.includes(id)) return retire ? 'retire' : passe ? 'passe' : 'prevu';
+          const repetes = repetesDuJour(date, exceptions);
+          const suiviDe = (id: string, e?: EngagementDuJour): Suivi | null => {
+            if (VERIFIES.includes(id)) return { mesure: 'seance', etiquette: null };
+            const v = e?.suivi ?? repetes.get(id)?.verification;
+            return v ? { mesure: v.mesure, etiquette: v.etiquette ?? null } : null;
+          };
+          const etatDe = (id: string, obligatoire: boolean, retire: boolean, suivi: Suivi | null): EtatEngagement => {
+            if (suivi === null) return retire ? 'retire' : passe ? 'passe' : 'prevu';
             if (!obligatoire) return retire || passe ? 'facultatif_non_fait' : 'a_faire';
             if (retire) return 'saute_declare';
             if (!passe) return 'a_faire';
+            // Créé depuis l'interface : la démonstration n'a aucune coche, un jour passé est sauté.
+            if (!VERIFIES.includes(id)) return 'saute_non_declare';
             // Une séance passée sur quatre est manquée : de quoi montrer « sautée ».
             return Number(date.slice(8)) % 4 === 0 ? 'saute_non_declare' : 'fait';
           };
@@ -1246,44 +1325,73 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
             if (d.de) arrivees.set(d.libelle, d.de);
             else arrivees.delete(d.libelle);
           }
-          const prevus = [...engagementsDuJour(date, exceptions)].map(([id, e]) => ({
-            id,
-            nom: e.nom,
-            heure: e.heure === null ? null : versInstant(instantLocal(date, versHeure(e.heure), fuseau)),
-            obligatoire: e.obligatoire,
-            origine: e.origine,
-            verifiable: VERIFIES.includes(id),
-            etat: etatDe(id, e.obligatoire, false),
-            deplace_de: arrivees.get(id) ?? null,
-          }));
-          // Retirés de la routine et absents à la fin : simplement retirés (affichés) ou déplacés (non).
-          const routine = ENGAGEMENTS_PAR_JOUR[jourDeSemaine(date)] ?? [];
+          const prevus = [...engagementsDuJour(date, exceptions)].map(([id, e]) => {
+            const suivi = suiviDe(id, e);
+            return {
+              id,
+              nom: e.nom,
+              heure: e.heure === null ? null : versInstant(instantLocal(date, versHeure(e.heure), fuseau)),
+              obligatoire: e.obligatoire,
+              origine: e.origine,
+              verifiable: suivi !== null,
+              etat: etatDe(id, e.obligatoire, false, suivi),
+              deplace_de: arrivees.get(id) ?? null,
+              repete: e.repete ?? null,
+              suivi,
+              icone: icones[id] ?? null,
+            };
+          });
+          // Prévus (routine ou répétition), retirés et absents à la fin : simplement retirés (affichés) ou déplacés (non).
+          const dus = [...(ENGAGEMENTS_PAR_JOUR[jourDeSemaine(date)] ?? []), ...repetes.keys()];
           const retraits = new Map<string, DateLocale | null>();
           for (const { demande: d } of exceptions) {
-            if (!('date' in d) || d.date !== date) continue;
-            if (d.type === 'retire' && routine.includes(d.engagement)) retraits.set(d.engagement, d.vers ?? null);
+            if (!concerne(d, date)) continue;
+            if (d.type === 'retire' && dus.includes(d.engagement)) retraits.set(d.engagement, d.vers ?? null);
             else if (d.type === 'ajoute') retraits.delete(d.libelle);
           }
           const retires = [...retraits]
             .filter(([id, vers]) => vers === null && !prevus.some((e) => e.id === id))
-            .map(([id]) => ({
-              id,
-              nom: ENGAGEMENTS[id]?.nom ?? id,
-              heure: null,
-              obligatoire: true,
-              origine: 'routine' as const,
-              verifiable: VERIFIES.includes(id),
-              etat: etatDe(id, engagementDuJour(id, date)?.obligatoire ?? true, true),
-              deplace_de: null,
-            }));
+            .map(([id]) => {
+              const regle = repetes.get(id);
+              const suivi = suiviDe(id);
+              const obligatoire = regle ? (regle.obligatoire ?? true) : (engagementDuJour(id, date)?.obligatoire ?? true);
+              return {
+                id,
+                nom: ENGAGEMENTS[id]?.nom ?? id,
+                heure: null,
+                obligatoire,
+                origine: regle ? ('exception' as const) : ('routine' as const),
+                verifiable: suivi !== null,
+                etat: etatDe(id, obligatoire, true, suivi),
+                deplace_de: null,
+                repete: regle?.repete ? { depuis: regle.date, jours: regle.repete.jours, jusqu: regle.repete.jusqu ?? null } : null,
+                suivi,
+                icone: icones[id] ?? null,
+              };
+            });
           return { date, modifiable: !passe, engagements: [...prevus, ...retires] };
         });
         return {
           mois,
           aujourdhui,
           jours,
-          catalogue: Object.entries(ENGAGEMENTS).map(([id, e]) => ({ id, nom: e.nom, verifiable: VERIFIES.includes(id), heure: e.heure, preparation_min: e.preparationMin })),
+          catalogue: Object.entries(ENGAGEMENTS).map(([id, e]) => ({
+            id,
+            nom: e.nom,
+            verifiable: VERIFIES.includes(id),
+            heure: e.heure,
+            preparation_min: e.preparationMin,
+            // Lundi d'abord : l'index 0 des engagements par jour est le dimanche.
+            jours: JOURS_SEMAINE.filter((j) => (ENGAGEMENTS_PAR_JOUR[(JOURS_SEMAINE.indexOf(j) + 1) % 7] ?? []).includes(id)),
+            suivi: VERIFIES.includes(id) ? { mesure: 'seance' as const, etiquette: null } : null,
+            icone: icones[id] ?? null,
+          })),
         };
+      }),
+    choisirIcone: (engagement, icone) =>
+      servir(() => {
+        if (icone === null) delete icones[engagement];
+        else icones[engagement] = icone;
       }),
     connecteurs: () =>
       servir(() => {

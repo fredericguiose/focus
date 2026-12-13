@@ -17,20 +17,48 @@ export interface EngagementGlisse {
   engagement: EngagementAuCalendrier;
 }
 
+/** Choisir l'icône d'un engagement (pour tous ses jours) ; null : aucune. */
+export type SurIcone = (engagement: string, icone: string | null) => void;
+
 const JOURS = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
 
-function Engagement({ jour, engagement, reponse, fuseau, surGeste }: { jour: JourDEngagements; engagement: EngagementAuCalendrier; reponse: ReponseEngagements; fuseau: string; surGeste: (g: Geste) => void }) {
+function Engagement({
+  jour,
+  engagement,
+  reponse,
+  fuseau,
+  surGeste,
+  surIcone,
+}: {
+  jour: JourDEngagements;
+  engagement: EngagementAuCalendrier;
+  reponse: ReponseEngagements;
+  fuseau: string;
+  surGeste: (g: Geste) => void;
+  surIcone: SurIcone;
+}) {
   const mobile = modifiable(engagement, jour);
   const glisse: EngagementGlisse = { date: jour.date, engagement };
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: `e|${jour.date}|${engagement.id}`, data: glisse, disabled: !mobile });
   const etat = etatAffiche(engagement, jour.date, reponse.aujourdhui);
   return (
-    <FicheEngagement jour={jour} engagement={engagement} etat={etat} fuseau={fuseau} modifiable={mobile} conseil="Pour le déplacer, glissez-le sur un autre jour." surGeste={surGeste}>
+    <FicheEngagement
+      jour={jour}
+      engagement={engagement}
+      etat={etat}
+      fuseau={fuseau}
+      modifiable={mobile}
+      modele={reponse.catalogue.find((c) => c.id === engagement.id)}
+      conseil="Pour le déplacer, glissez-le sur un autre jour."
+      surGeste={surGeste}
+      surIcone={surIcone}
+    >
       <Pastille
         ref={setNodeRef}
         nom={engagement.nom}
         heure={engagement.heure ? formaterHeure(engagement.heure, fuseau) : null}
         etat={etat}
+        icone={engagement.icone}
         className={cn(mobile && 'cursor-grab touch-none active:cursor-grabbing', isDragging && 'opacity-30')}
         {...(mobile ? listeners : {})}
         {...(mobile ? attributes : {})}
@@ -39,7 +67,21 @@ function Engagement({ jour, engagement, reponse, fuseau, surGeste }: { jour: Jou
   );
 }
 
-function Case({ jour, reponse, fuseau, glisse, surGeste }: { jour: JourDEngagements; reponse: ReponseEngagements; fuseau: string; glisse: EngagementGlisse | null; surGeste: (g: Geste) => void }) {
+function Case({
+  jour,
+  reponse,
+  fuseau,
+  glisse,
+  surGeste,
+  surIcone,
+}: {
+  jour: JourDEngagements;
+  reponse: ReponseEngagements;
+  fuseau: string;
+  glisse: EngagementGlisse | null;
+  surGeste: (g: Geste) => void;
+  surIcone: SurIcone;
+}) {
   const cible = glisse !== null && gesteAuLacher(glisse, jour) !== null;
   const { setNodeRef, isOver } = useDroppable({ id: `j|${jour.date}`, data: jour, disabled: !cible });
   const hors = !dansLeMois(jour.date, reponse.mois);
@@ -83,7 +125,7 @@ function Case({ jour, reponse, fuseau, glisse, surGeste }: { jour: JourDEngageme
       </div>
       <div className={cn('flex min-w-0 flex-col gap-1', hors && 'opacity-60')}>
         {trierParHeure(jour.engagements).map((e) => (
-          <Engagement key={e.id} jour={jour} engagement={e} reponse={reponse} fuseau={fuseau} surGeste={surGeste} />
+          <Engagement key={e.id} jour={jour} engagement={e} reponse={reponse} fuseau={fuseau} surGeste={surGeste} surIcone={surIcone} />
         ))}
       </div>
     </div>
@@ -91,7 +133,19 @@ function Case({ jour, reponse, fuseau, glisse, surGeste }: { jour: JourDEngageme
 }
 
 /** Le mois en calendrier (ordinateur) : une case par jour, les engagements en pastilles qu'on glisse d'un jour à l'autre. */
-export function CalendrierMois({ reponse, fuseau, glisse, surGeste }: { reponse: ReponseEngagements; fuseau: string; glisse: EngagementGlisse | null; surGeste: (g: Geste) => void }) {
+export function CalendrierMois({
+  reponse,
+  fuseau,
+  glisse,
+  surGeste,
+  surIcone,
+}: {
+  reponse: ReponseEngagements;
+  fuseau: string;
+  glisse: EngagementGlisse | null;
+  surGeste: (g: Geste) => void;
+  surIcone: SurIcone;
+}) {
   return (
     <div className="overflow-hidden rounded-xl border">
       <div className="bg-muted/40 grid grid-cols-7 border-b">
@@ -103,7 +157,7 @@ export function CalendrierMois({ reponse, fuseau, glisse, surGeste }: { reponse:
       </div>
       <div className="bg-border grid grid-cols-7 gap-px">
         {reponse.jours.map((j) => (
-          <Case key={j.date} jour={j} reponse={reponse} fuseau={fuseau} glisse={glisse} surGeste={surGeste} />
+          <Case key={j.date} jour={j} reponse={reponse} fuseau={fuseau} glisse={glisse} surGeste={surGeste} surIcone={surIcone} />
         ))}
       </div>
     </div>

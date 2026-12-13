@@ -22,5 +22,5 @@ export const ETATS: Record<EtatAffiche, { libelle: string; icone: LucideIcon; te
   facultatif_non_fait: { libelle: 'Non fait (facultatif)', icone: CircleDashed, texte: 'text-muted-foreground', pastille: 'text-muted-foreground border border-dashed', point: 'border-muted-foreground/50 border border-dashed' },
 };
 
-/** Ce que la légende du calendrier explique : les états qu'une couleur seule ne dit pas. */
+/** Ce que la légende du calendrier explique : la couleur de chaque état. */
 export const LEGENDE: EtatAffiche[] = ['fait', 'a_faire', 'a_venir', 'saute_non_declare', 'saute_declare'];

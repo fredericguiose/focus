@@ -128,20 +128,27 @@ describe('page Engagements : calendrier du mois', () => {
     expect(jour('dimanche 13 décembre').getByRole('button', { name: 'Révisions, prévu' })).toBeTruthy();
   });
 
-  it('nouvel engagement : un nom et une heure ; le jour qui a déjà tout ouvre la création sans menu', async () => {
+  it('nouvel engagement : le nom suffit ; le jour qui a déjà tout ouvre la création sans menu', async () => {
     await rendreAvecFocus(<EcranEngagements />, api());
     // Le mercredi a déjà les trois engagements de la configuration : le « + » va droit à la création.
     fireEvent.click(jour('mercredi 9 décembre').getByRole('button', { name: 'Ajouter un engagement mercredi 9 décembre' }));
     expect(screen.queryByRole('menuitem')).toBeNull();
     const fenetre = within(screen.getByRole('dialog', { name: 'Nouvel engagement' }));
-    expect(fenetre.getByText('Mercredi 9 décembre')).toBeTruthy();
+    expect(fenetre.getByLabelText<HTMLInputElement>('Jour').value).toBe('2026-12-09');
     const ajouter = () => fenetre.getByRole<HTMLButtonElement>('button', { name: 'Ajouter' });
+    // Rien n'est saisi : la fenêtre dit ce qui manque.
+    expect(fenetre.getByText('Donnez-lui un nom.')).toBeTruthy();
     expect(ajouter().disabled).toBe(true);
     fireEvent.change(fenetre.getByLabelText('Nom'), { target: { value: 'Dentiste' } });
-    expect(ajouter().disabled).toBe(true); // pas encore d'heure
+    // Sans heure : pas de préparation à régler, et l'engagement est déjà recevable.
+    expect(fenetre.queryByRole('radio', { name: '45 minutes' })).toBeNull();
+    await avancer(400);
+    expect(ajouter().disabled).toBe(false);
     fireEvent.change(fenetre.getByLabelText('Heure'), { target: { value: '15:00' } });
     fireEvent.click(fenetre.getByRole('radio', { name: '45 minutes' }));
     expect(fenetre.getByText('Réveil à 14:15')).toBeTruthy();
+    fireEvent.click(fenetre.getByRole('radio', { name: 'Aucune préparation' }));
+    expect(fenetre.getByText('Réveil à 15:00')).toBeTruthy();
     await avancer(400);
     // L'après-midi : ni le coucher ni le lever ne bougent.
     expect(fenetre.getByText('Aucun effet sur le coucher ni le lever.')).toBeTruthy();
@@ -149,6 +156,70 @@ describe('page Engagements : calendrier du mois', () => {
     await vider();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(jour('mercredi 9 décembre').getByRole('button', { name: 'Dentiste à 15:00, prévu' })).toBeTruthy();
+  });
+
+  it('le bouton « Engagement » crée sans passer par un jour : aujourd’hui par défaut, le jour se change dans la fenêtre', async () => {
+    await rendreAvecFocus(<EcranEngagements />, api());
+    fireEvent.click(screen.getByRole('button', { name: 'Engagement' }));
+    const fenetre = within(screen.getByRole('dialog', { name: 'Nouvel engagement' }));
+    expect(fenetre.getByLabelText<HTMLInputElement>('Jour').value).toBe('2026-12-08');
+    fireEvent.change(fenetre.getByLabelText('Nom'), { target: { value: 'Appeler mamie' } });
+    fireEvent.change(fenetre.getByLabelText('Jour'), { target: { value: '2026-12-13' } });
+    await avancer(400);
+    fireEvent.click(fenetre.getByRole('button', { name: 'Ajouter' }));
+    await vider();
+    expect(jour('dimanche 13 décembre').getByRole('button', { name: 'Appeler mamie, prévu' })).toBeTruthy();
+  });
+
+  it('engagement répété et suivi : dû chaque semaine ses jours, « à faire » tant que la tâche n’est pas cochée ; il s’arrête depuis sa fiche', async () => {
+    await rendreAvecFocus(<EcranEngagements />, api());
+    fireEvent.click(screen.getByRole('button', { name: 'Engagement' }));
+    const fenetre = within(screen.getByRole('dialog', { name: 'Nouvel engagement' }));
+    fireEvent.change(fenetre.getByLabelText('Nom'), { target: { value: 'Lecture' } });
+    expect(fenetre.getByText('Ce jour-là seulement')).toBeTruthy();
+    fireEvent.click(fenetre.getByRole('button', { name: 'mardi' }));
+    fireEvent.click(fenetre.getByRole('button', { name: 'jeudi' }));
+    expect(fenetre.getByText('Chaque mardi et jeudi')).toBeTruthy();
+    expect(fenetre.getByLabelText('À partir du')).toBeTruthy();
+    // Suivi par une tâche Todoist : l'étiquette est exigée.
+    fireEvent.click(fenetre.getByRole('radio', { name: 'Tâche Todoist' }));
+    expect(fenetre.getByText('Indiquez l’étiquette Todoist de la tâche à cocher.')).toBeTruthy();
+    fireEvent.change(fenetre.getByLabelText('Étiquette Todoist'), { target: { value: 'lecture' } });
+    await avancer(400);
+    fireEvent.click(fenetre.getByRole('button', { name: 'Ajouter' }));
+    await vider();
+    // Mardi 8 (aujourd'hui), jeudi 10, mardi 15… mais pas le mercredi.
+    expect(jour('mardi 8 décembre').getByRole('button', { name: 'Lecture, à faire aujourd’hui' })).toBeTruthy();
+    expect(jour('jeudi 10 décembre').getByRole('button', { name: 'Lecture, à venir' })).toBeTruthy();
+    expect(jour('mercredi 9 décembre').queryByRole('button', { name: /Lecture/ })).toBeNull();
+    expect(jour('mardi 29 décembre').getByRole('button', { name: 'Lecture, à venir' })).toBeTruthy();
+
+    // Sa fiche dit quand il revient et ce qui le prouve ; il s'arrête à partir d'un jour, avec une raison.
+    fireEvent.click(jour('jeudi 17 décembre').getByRole('button', { name: 'Lecture, à venir' }));
+    const fiche = within(screen.getByRole('dialog'));
+    expect(fiche.getByText('Chaque mardi et jeudi')).toBeTruthy();
+    expect(fiche.getByText('Fait quand une tâche Todoist « lecture » est cochée')).toBeTruthy();
+    expect(fiche.getByRole('button', { name: 'Retirer ce jour-là' })).toBeTruthy();
+    fireEvent.click(fiche.getByRole('button', { name: 'Arrêter à partir de ce jour' }));
+    await avancer(400);
+    const arret = within(screen.getByRole('dialog', { name: 'Arrêter Lecture' }));
+    expect(arret.getByText('À partir du jeudi 17 décembre. Les jours d’avant gardent leur histoire.')).toBeTruthy();
+    fireEvent.change(arret.getByLabelText(/Raison/), { target: { value: RAISON } });
+    fireEvent.click(arret.getByRole('button', { name: 'Arrêter' }));
+    await vider();
+    expect(jour('mardi 15 décembre').getByRole('button', { name: 'Lecture, à venir' })).toBeTruthy();
+    expect(jour('jeudi 17 décembre').queryByRole('button', { name: /Lecture/ })).toBeNull();
+    expect(jour('mardi 29 décembre').queryByRole('button', { name: /Lecture/ })).toBeNull();
+  });
+
+  it('un engagement de la configuration ne s’arrête pas depuis la page ; sa fiche dit ses jours', async () => {
+    await rendreAvecFocus(<EcranEngagements />, api());
+    fireEvent.click(jour('mercredi 9 décembre').getByRole('button', { name: 'Sport à 06:00, à venir' }));
+    const fiche = within(screen.getByRole('dialog'));
+    expect(fiche.getByText('Chaque lundi, mercredi, vendredi et samedi')).toBeTruthy();
+    expect(fiche.getByText('Fait quand une séance Hevy est enregistrée')).toBeTruthy();
+    expect(fiche.getByRole('button', { name: 'Retirer' })).toBeTruthy();
+    expect(fiche.queryByRole('button', { name: /Arrêter/ })).toBeNull();
   });
 
   it('nouvel engagement sous un nom déjà prévu ce jour-là : refusé', async () => {
@@ -168,7 +239,7 @@ describe('page Engagements : calendrier du mois', () => {
 function Compact({ reponse, surGeste }: { reponse: ReponseEngagements; surGeste: (g: Geste) => void }) {
   const [choisi, setChoisi] = useState<DateLocale | null>(null);
   const [aDeplacer, setADeplacer] = useState<EngagementGlisse | null>(null);
-  return <MoisCompact reponse={reponse} fuseau="Europe/Paris" choisi={choisi} surChoix={setChoisi} aDeplacer={aDeplacer} surDeplacement={setADeplacer} surGeste={surGeste} />;
+  return <MoisCompact reponse={reponse} fuseau="Europe/Paris" choisi={choisi} surChoix={setChoisi} aDeplacer={aDeplacer} surDeplacement={setADeplacer} surGeste={surGeste} surIcone={() => {}} />;
 }
 
 describe('page Engagements : mois compact (téléphone)', () => {

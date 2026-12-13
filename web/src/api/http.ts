@@ -127,6 +127,9 @@ export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof 
       await requete('POST', '/v1/exceptions', deplacementVersFil(corps));
     },
     engagements: (mois) => requete<ReponseEngagements>('GET', `/v1/engagements${mois ? `?mois=${id(mois)}` : ''}`),
+    choisirIcone: async (engagement, icone) => {
+      await requete('POST', '/v1/engagements/icone', { engagement, icone });
+    },
     connecteurs: () => requete<ReponseConnecteurs>('GET', '/v1/connecteurs'),
     connecterGoogle: () => requete<{ url: string }>('POST', '/v1/connecteurs/google/connecter'),
     deconnecterGoogle: () => requete<{ revoque: boolean }>('POST', '/v1/connecteurs/google/deconnecter'),

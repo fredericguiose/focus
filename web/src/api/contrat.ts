@@ -9,12 +9,14 @@ import type {
   FrictionFournie,
   Instant,
   Journee,
+  JourSemaine,
   Priorite,
   PrixException,
   TypeAppareil,
+  TypeMesure,
 } from '../../../core/src/types';
 
-export type { ActionsIphone, ActionsPc, DateLocale, DemandeException, Exception, FrictionFournie, Instant, Journee, Priorite, PrixException, TypeAppareil };
+export type { ActionsIphone, ActionsPc, DateLocale, DemandeException, Exception, FrictionFournie, Instant, Journee, JourSemaine, Priorite, PrixException, TypeAppareil, TypeMesure };
 
 /** Corps de toute réponse d'erreur (§4.2). */
 export interface CorpsErreur {
@@ -459,6 +461,25 @@ export interface EngagementAuCalendrier {
   etat: EtatEngagement;
   /** Arrivé ce jour-là par un déplacement : son jour d'origine. */
   deplace_de: DateLocale | null;
+  /** Engagement répété créé depuis l'interface : sa règle. Lui seul s'arrête depuis la page. */
+  repete: RepetitionAffichee | null;
+  /** Sa preuve ; null s'il n'est pas suivi. */
+  suivi: Suivi | null;
+  /** Icône choisie pour cet engagement (nom Lucide en minuscules et tirets) ; null : aucune. */
+  icone: string | null;
+}
+
+/** Dû chaque semaine ces jours-là, depuis `depuis`, jusqu'à `jusqu` inclus (null : sans fin). */
+export interface RepetitionAffichee {
+  depuis: DateLocale;
+  jours: JourSemaine[];
+  jusqu: DateLocale | null;
+}
+
+/** Ce qui prouve qu'un engagement est fait : une tâche Todoist cochée qui porte l'étiquette (`coche`), ou la mesure d'un connecteur (`seance` : Hevy). */
+export interface Suivi {
+  mesure: TypeMesure;
+  etiquette: string | null;
 }
 
 export interface EngagementAuCatalogue {
@@ -468,6 +489,10 @@ export interface EngagementAuCatalogue {
   /** Heure habituelle (« HH:MM ») et préparation, si la configuration en donne. */
   heure: string | null;
   preparation_min: number | null;
+  /** Jours de la semaine où la routine en vigueur le prévoit. */
+  jours: JourSemaine[];
+  suivi: Suivi | null;
+  icone: string | null;
 }
 
 export interface JourDEngagements {
@@ -550,6 +575,8 @@ export interface ApiFocus {
   deplacer(corps: CorpsDeplacement): Promise<void>;
   /** Mois « AAAA-MM » (défaut : le mois en cours). */
   engagements(mois?: string): Promise<ReponseEngagements>;
+  /** L'icône d'un engagement (réglage d'affichage, sans effet sur les règles) ; null : aucune. */
+  choisirIcone(engagement: string, icone: string | null): Promise<void>;
   connecteurs(): Promise<ReponseConnecteurs>;
   /** URL d'autorisation Google, où envoyer le navigateur. */
   connecterGoogle(): Promise<{ url: string }>;
