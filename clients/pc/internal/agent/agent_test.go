@@ -34,6 +34,8 @@ type canalFactice struct {
 	reponses   []local.DemandeReponse
 	ouvertures []local.DemandeOuverture
 	refus      error
+	// Refus de la première ouverture seulement (elle est quand même notée dans `ouvertures`).
+	refusUneFois error
 }
 
 func (c *canalFactice) Etat(context.Context) (local.Etat, error) {
@@ -51,6 +53,10 @@ func (c *canalFactice) OuvrirSession(_ context.Context, d local.DemandeOuverture
 		return c.refus
 	}
 	c.ouvertures = append(c.ouvertures, d)
+	if e := c.refusUneFois; e != nil {
+		c.refusUneFois = nil
+		return e
+	}
 	return nil
 }
 func (c *canalFactice) Repondre(_ context.Context, _ string, d local.DemandeReponse) error {
@@ -72,6 +78,9 @@ type dialoguesFactices struct {
 	preavis                []string
 	infos                  []string
 	saisie                 string
+	// Réponses successives à « pourquoi en avoir besoin ? » ; épuisées : la dernière est redonnée.
+	raisons          []string
+	raisonsDemandees int
 }
 
 func (d *dialoguesFactices) Question(ctx context.Context, _ string) (bool, error) {
@@ -96,7 +105,17 @@ func (d *dialoguesFactices) Patienter(_ context.Context, _ string, duree time.Du
 func (d *dialoguesFactices) Choisir(_ context.Context, _ string, options []string) (string, error) {
 	return options[0], nil
 }
-func (d *dialoguesFactices) Saisir(_ context.Context, _, defaut string) (string, error) {
+func (d *dialoguesFactices) Saisir(_ context.Context, texte, defaut string) (string, error) {
+	if strings.Contains(texte, "pourquoi en avoir besoin") {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		i := min(d.raisonsDemandees, len(d.raisons)-1)
+		d.raisonsDemandees++
+		if i < 0 {
+			return "Relire la correction du DM avec ChatGPT.", nil
+		}
+		return d.raisons[i], nil
+	}
 	if d.saisie == "" {
 		return defaut, nil
 	}
@@ -202,8 +221,9 @@ func TestOuvrir(t *testing.T) {
 	if len(c.ouvertures) != 1 || c.ouvertures[0].TacheID != "123" || !slices.Equal(c.ouvertures[0].Apps, []string{"chatgpt", "claude_ai"}) {
 		t.Fatalf("ouvertures %+v", c.ouvertures)
 	}
-	if len(d.attentes) != 1 || d.attentes[0] != AttenteOuverture {
-		t.Errorf("attente avant ouverture %v", d.attentes)
+	// 12/12 : une raison à la place des 10 s d'attente ; plus de compte à rebours à l'ouverture.
+	if len(d.attentes) != 0 || d.raisonsDemandees != 1 || c.ouvertures[0].Raison != "Relire la correction du DM avec ChatGPT." {
+		t.Errorf("attentes %v, raisons demandées %d, raison envoyée %q", d.attentes, d.raisonsDemandees, c.ouvertures[0].Raison)
 	}
 	// Apps pré-remplies depuis les sessions connues.
 	d2 := &dialoguesFactices{}
@@ -213,6 +233,33 @@ func TestOuvrir(t *testing.T) {
 	}
 	if !slices.Equal(c.ouvertures[0].Apps, []string{"chatgpt"}) {
 		t.Errorf("apps pré-remplies %v", c.ouvertures[0].Apps)
+	}
+}
+
+func TestOuvrirRaisonTropCourte(t *testing.T) {
+	c := &canalFactice{etat: local.Etat{Maintenant: t0}}
+	// Trop courte (espaces de bord non comptés), puis suffisante : la fenêtre redemande.
+	d := &dialoguesFactices{raisons: []string{"  bof  ", "Chercher la formule des suites."}}
+	if err := nouvelAgent(c, d).Ouvrir(context.Background(), []string{"chatgpt"}); err != nil {
+		t.Fatal(err)
+	}
+	if d.raisonsDemandees != 2 || len(d.erreurs) != 1 || d.erreurs[0] != "Raison trop courte : 3 caractères sur 20." {
+		t.Errorf("raisons demandées %d, erreurs %v", d.raisonsDemandees, d.erreurs)
+	}
+	if len(c.ouvertures) != 1 || c.ouvertures[0].Raison != "Chercher la formule des suites." {
+		t.Errorf("ouvertures %+v", c.ouvertures)
+	}
+}
+
+func TestOuvrirRaisonRefuseeParLApi(t *testing.T) {
+	// L'API exige plus long que l'agent : son refus est affiché et la saisie reprend.
+	c := &canalFactice{etat: local.Etat{Maintenant: t0}, refusUneFois: &api.Erreur{Statut: 400, Code: "raison_requise", Message: "Ouvrir une session demande une raison d'au moins 40 caractères (31 fournis)."}}
+	d := &dialoguesFactices{raisons: []string{"Chercher la formule des suites.", "Chercher la formule des suites arithmétiques du chapitre 3."}}
+	if err := nouvelAgent(c, d).Ouvrir(context.Background(), []string{"chatgpt"}); err != nil {
+		t.Fatal(err)
+	}
+	if d.raisonsDemandees != 2 || len(c.ouvertures) != 2 || c.ouvertures[1].Raison != "Chercher la formule des suites arithmétiques du chapitre 3." {
+		t.Errorf("raisons demandées %d, ouvertures %+v", d.raisonsDemandees, c.ouvertures)
 	}
 }
 

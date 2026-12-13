@@ -95,6 +95,17 @@ func TestAllerRetour(t *testing.T) {
 	if len(f.ouvertures) != 1 || f.ouvertures[0].Apps[0] != "chatgpt" {
 		t.Errorf("ouvertures %+v", f.ouvertures)
 	}
+	// 12/12 : la raison de la session passe telle quelle, sans ses espaces de bord ; trop longue, elle est refusée ici.
+	if err := c.OuvrirSession(ctx, DemandeOuverture{TacheID: "123", Apps: []string{"chatgpt"}, Raison: "  Relire la correction du DM.  "}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.ouvertures) != 2 || f.ouvertures[1].Raison != "Relire la correction du DM." {
+		t.Errorf("raison transmise %+v", f.ouvertures)
+	}
+	var trop *api.Erreur
+	if err := c.OuvrirSession(ctx, DemandeOuverture{TacheID: "123", Apps: []string{"chatgpt"}, Raison: strings.Repeat("é", RaisonMax+1)}); !errors.As(err, &trop) || trop.Statut != 400 {
+		t.Errorf("raison trop longue acceptée : %v", err)
+	}
 	if err := c.Repondre(ctx, "s_01", DemandeReponse{QuestionID: "q_07", Reponse: "continue"}); err != nil {
 		t.Fatal(err)
 	}

@@ -217,3 +217,19 @@ export function etatQuestion(q: QuestionPlanning, t: number): { avantContinuerS:
     expiree,
   };
 }
+
+// ─── Raison d'ouverture d'une session (12/12 : à la place des 10 s d'attente) ─────────────────
+
+/** Longueur demandée tant que l'API n'en annonce pas une (`raison_min` de /v1/taches). */
+export const RAISON_SESSION_PAR_DEFAUT = 20;
+
+/** Longueur de la raison à écrire : celle que l'API exige, à défaut celle de l'extension. */
+export function raisonMinimale(annoncee: unknown): number {
+  return typeof annoncee === 'number' && Number.isInteger(annoncee) && annoncee > 0 ? annoncee : RAISON_SESSION_PAR_DEFAUT;
+}
+
+/** Où en est la raison saisie : sa longueur utile (espaces de bord retirés) et si elle suffit. */
+export function etatRaison(saisie: string, minimum: number): { longueur: number; suffit: boolean; texte: string } {
+  const longueur = saisie.trim().length;
+  return { longueur, suffit: longueur >= minimum, texte: `${longueur} / ${minimum} caractères` };
+}

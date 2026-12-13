@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Focus",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Affiche pourquoi un site est bloqué par Focus, permet d'ouvrir une session et pose sa question. Le blocage réseau reste celui du PC.",
   "minimum_chrome_version": "116",
   "permissions": ["webNavigation", "storage", "alarms", "favicon"],

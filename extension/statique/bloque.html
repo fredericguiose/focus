@@ -45,13 +45,15 @@
           <p class="discret" id="session-aide"></p>
         </div>
         <div class="taches" id="taches" role="radiogroup" aria-label="Tâche du jour"></div>
+        <div class="raison" id="raison-zone" hidden>
+          <label for="raison" id="raison-libelle">Pourquoi cette app ?</label>
+          <textarea id="raison" rows="2" maxlength="500" placeholder="Ce qu'elle va servir à faire pour cette tâche."></textarea>
+          <span class="discret petit" id="raison-compte" role="status"></span>
+        </div>
         <div class="actions">
           <button type="button" class="primaire" id="ouvrir" disabled>Ouvrir la session</button>
-          <button type="button" id="annuler" hidden>Annuler</button>
-          <span id="compte" role="status"></span>
         </div>
         <div class="message succes" id="succes" role="status" hidden></div>
-        <p class="discret petit" id="note-attente">L'envoi part 10 s après le clic : le temps de se demander si c'est nécessaire.</p>
       </section>
 
       <p class="discret petit" id="sessions-interdites" hidden>Pas de session possible dans ce mode.</p>

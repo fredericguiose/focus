@@ -80,6 +80,8 @@ type OuvertureSession struct {
 	Appareil string   `json:"appareil"`
 	TacheID  string   `json:"tache_id"`
 	Apps     []string `json:"apps"`
+	// Raison (12/12) : pourquoi on a besoin de ces apps, à la place des 10 s d'attente.
+	Raison string `json:"raison,omitempty"`
 }
 
 type Reponse struct {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fredericguiose/focus/clients/pc/internal/api"
 	"github.com/fredericguiose/focus/clients/pc/internal/local"
@@ -20,8 +21,11 @@ import (
 // ErrAnnule : l'utilisateur a fermé ou annulé le dialogue.
 var ErrAnnule = errors.New("annulé")
 
-// AttenteOuverture : friction avant l'ouverture d'une session.
-const AttenteOuverture = 10 * time.Second
+// RaisonMin : longueur de la raison demandée avant d'ouvrir une session. Décision du 12/12
+// (« donner une raison enfaite à la place des 10s pourquoi j'ai besoin de cette app ») : écrire
+// pourquoi remplace les 10 s d'attente. L'API peut en exiger une plus longue
+// (`sessions.raison_min`) : son refus est alors affiché et la saisie reprend.
+const RaisonMin = 20
 
 // Marge ajoutée à l'attente avant « continue » : l'heure de focusd peut différer de quelques
 // centaines de millisecondes de celle de l'API, qui refuse un « continue » trop tôt.
@@ -301,16 +305,43 @@ func (a *Agent) Ouvrir(ctx context.Context, apps []string) error {
 			return nil
 		}
 	}
-	if err := a.Dialogues.Patienter(ctx, fmt.Sprintf("Session « %s » dans", tache.Nom), AttenteOuverture, "Annuler"); err != nil {
-		if errors.Is(err, ErrAnnule) {
-			return nil
+	raison := ""
+	for {
+		var err error
+		if raison, err = a.demanderRaison(ctx, tache.Nom, raison); err != nil {
+			if errors.Is(err, ErrAnnule) {
+				return nil
+			}
+			return err
 		}
-		return err
-	}
-	if err := a.Canal.OuvrirSession(ctx, local.DemandeOuverture{TacheID: tache.ID, Apps: apps}); err != nil {
+		err = a.Canal.OuvrirSession(ctx, local.DemandeOuverture{TacheID: tache.ID, Apps: apps, Raison: raison})
+		if err == nil {
+			break
+		}
 		a.Dialogues.Erreur("Session refusée : " + message(err))
-		return err
+		// Raison jugée trop courte par l'API : on la reprend, le texte déjà écrit reste.
+		var e *api.Erreur
+		if !errors.As(err, &e) || e.Code != "raison_requise" {
+			return err
+		}
 	}
 	a.Dialogues.Informer(fmt.Sprintf("Session ouverte : « %s ».", tache.Nom))
 	return nil
+}
+
+// demanderRaison fait écrire pourquoi la session est nécessaire, jusqu'à RaisonMin caractères au
+// moins. `deja` : le texte d'un essai précédent, reproposé. ErrAnnule si la fenêtre est fermée.
+func (a *Agent) demanderRaison(ctx context.Context, tache, deja string) (string, error) {
+	for {
+		saisie, err := a.Dialogues.Saisir(ctx, fmt.Sprintf("Session « %s » : pourquoi en avoir besoin ? (%d caractères au moins)", tache, RaisonMin), deja)
+		if err != nil {
+			return "", err
+		}
+		deja = strings.TrimSpace(saisie)
+		if n := utf8.RuneCountInString(deja); n < RaisonMin {
+			a.Dialogues.Erreur(fmt.Sprintf("Raison trop courte : %d caractères sur %d.", n, RaisonMin))
+			continue
+		}
+		return deja, nil
+	}
 }

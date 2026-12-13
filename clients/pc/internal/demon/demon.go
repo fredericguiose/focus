@@ -441,7 +441,7 @@ func (d *Demon) Taches(ctx context.Context) ([]planning.Tache, error) {
 }
 
 func (d *Demon) OuvrirSession(ctx context.Context, o local.DemandeOuverture) error {
-	err := d.o.API.OuvrirSession(ctx, api.OuvertureSession{Appareil: d.o.Appareil, TacheID: o.TacheID, Apps: o.Apps})
+	err := d.o.API.OuvrirSession(ctx, api.OuvertureSession{Appareil: d.o.Appareil, TacheID: o.TacheID, Apps: o.Apps, Raison: o.Raison})
 	if err != nil {
 		return err
 	}

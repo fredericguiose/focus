@@ -17,7 +17,9 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fredericguiose/focus/clients/pc/internal/api"
 	"github.com/fredericguiose/focus/clients/pc/internal/planning"
@@ -43,9 +45,15 @@ type Etat struct {
 	ProchainMode   string     `json:"prochain_mode,omitempty"`
 }
 
+// RaisonMax : longueur maximale d'une raison d'ouverture, celle que l'API accepte.
+const RaisonMax = 500
+
 type DemandeOuverture struct {
 	TacheID string   `json:"tache_id"`
 	Apps    []string `json:"apps"`
+	// Raison (12/12) : pourquoi on a besoin de ces apps. focusd la transmet à l'API, qui la garde
+	// avec la session et l'exige si la configuration le demande (`sessions.raison_min`).
+	Raison string `json:"raison,omitempty"`
 }
 
 type DemandeReponse struct {
@@ -93,6 +101,11 @@ func Gestionnaire(f Fournisseur) http.Handler {
 				repondreJSON(w, http.StatusBadRequest, api.Erreur{Code: "demande_invalide", Message: fmt.Sprintf("App invalide : %q.", a)})
 				return
 			}
+		}
+		d.Raison = strings.TrimSpace(d.Raison)
+		if utf8.RuneCountInString(d.Raison) > RaisonMax {
+			repondreJSON(w, http.StatusBadRequest, api.Erreur{Code: "demande_invalide", Message: fmt.Sprintf("Raison trop longue (%d caractères au plus).", RaisonMax)})
+			return
 		}
 		if err := f.OuvrirSession(r.Context(), d); err != nil {
 			repondreErreur(w, err)

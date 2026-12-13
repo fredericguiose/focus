@@ -13,8 +13,7 @@ import {
   reveillerClientPc,
   versErreurApi,
 } from './commun.js';
-
-const ATTENTE_OUVERTURE_S = 10;
+import { etatRaison, raisonMinimale } from './regles.js';
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const titre = element<HTMLHeadingElement>('titre');
@@ -28,10 +27,11 @@ const sectionSession = element<HTMLElement>('session');
 const aideSession = element<HTMLParagraphElement>('session-aide');
 const listeTaches = element<HTMLDivElement>('taches');
 const boutonOuvrir = element<HTMLButtonElement>('ouvrir');
-const boutonAnnuler = element<HTMLButtonElement>('annuler');
-const compte = element<HTMLSpanElement>('compte');
 const zoneSucces = element<HTMLDivElement>('succes');
-const noteAttente = element<HTMLParagraphElement>('note-attente');
+const zoneRaison = element<HTMLDivElement>('raison-zone');
+const libelleRaison = element<HTMLLabelElement>('raison-libelle');
+const champRaison = element<HTMLTextAreaElement>('raison');
+const compteRaison = element<HTMLSpanElement>('raison-compte');
 
 /** Seules les adresses web sont rouvertes : jamais un `javascript:` venu de l'URL de la page. */
 function urlDOrigine(): URL | null {
@@ -186,21 +186,37 @@ async function preparerSession(reglages: Reglages, app: { id: string; nom: strin
   aideSession.textContent = `Débloque ${app.nom} le temps d'une tâche du jour. Une question viendra vérifier qu'elle avance.`;
 
   let tacheId: string | null = null;
-  let minuterie: number | null = null;
 
-  // Un seul bouton (12/12) : « Ouvrir la session » (10 s d'attente), ou « Ajouter à la session en
-  // cours » (gratuit, immédiat) quand la tâche choisie a déjà une session sur cet appareil.
-  const [{ taches }, enSession] = await Promise.all([appeler<{ taches: TacheSession[] }>(reglages, 'GET', '/v1/taches'), sessionsParTache()]);
+  // Un seul bouton (12/12) : « Ouvrir la session », qui demande d'écrire pourquoi (à la place des
+  // 10 s d'attente), ou « Ajouter à la session en cours » (gratuit, immédiat) quand la tâche
+  // choisie a déjà une session sur cet appareil.
+  const [{ taches, raison_min }, enSession] = await Promise.all([
+    appeler<{ taches: TacheSession[]; raison_min?: number }>(reglages, 'GET', '/v1/taches'),
+    sessionsParTache(),
+  ]);
+  const minimum = raisonMinimale(raison_min);
   const sessionChoisie = () => (tacheId ? (enSession.get(tacheId) ?? null) : null);
+  libelleRaison.textContent = `Pourquoi ${app.nom} ?`;
+  /** Le bouton s'ouvre quand une tâche est choisie et, pour une nouvelle session, que la raison suffit. */
+  function mettreAJour() {
+    const ajout = sessionChoisie() !== null;
+    const raison = etatRaison(champRaison.value, minimum);
+    zoneRaison.hidden = tacheId === null || ajout;
+    compteRaison.textContent = raison.texte;
+    compteRaison.classList.toggle('suffit', raison.suffit);
+    boutonOuvrir.textContent = ajout ? `Ajouter ${app.nom} à la session en cours` : 'Ouvrir la session';
+    boutonOuvrir.disabled = tacheId === null || (!ajout && !raison.suffit);
+  }
   afficherTaches(taches, enSession, (id) => {
     tacheId = id;
-    boutonOuvrir.disabled = false;
-    boutonOuvrir.textContent = sessionChoisie() ? `Ajouter ${app.nom} à la session en cours` : 'Ouvrir la session';
-    noteAttente.hidden = sessionChoisie() !== null;
+    mettreAJour();
+    if (!zoneRaison.hidden) champRaison.focus();
   });
+  champRaison.addEventListener('input', mettreAJour);
 
   async function reussite(texte: string) {
     boutonOuvrir.disabled = true;
+    champRaison.disabled = true;
     listeTaches.querySelectorAll('input').forEach((i) => (i.disabled = true));
     // Relire le planning tout de suite (l'extension cesse de rediriger) et demander au client PC
     // d'appliquer le sien sans attendre son prochain passage : la page se rouvre alors seule.
@@ -215,14 +231,6 @@ async function preparerSession(reglages: Reglages, app: { id: string; nom: strin
     boutonReessayer.classList.add('primaire');
   }
 
-  function arreterCompte() {
-    if (minuterie !== null) clearInterval(minuterie);
-    minuterie = null;
-    compte.textContent = '';
-    boutonAnnuler.hidden = true;
-    boutonOuvrir.hidden = false;
-  }
-
   async function ajouterALaSession(session: string) {
     await appeler(reglages, 'POST', `/v1/sessions/${encodeURIComponent(session)}/apps`, { app: app.id });
     await reussite(`${app.nom} ajouté à la session ouverte.`);
@@ -233,7 +241,7 @@ async function preparerSession(reglages: Reglages, app: { id: string; nom: strin
     boutonOuvrir.disabled = true;
     try {
       try {
-        await appeler(reglages, 'POST', '/v1/sessions', { appareil: reglages.appareil, tache_id: tacheId, apps: [app.id] });
+        await appeler(reglages, 'POST', '/v1/sessions', { appareil: reglages.appareil, tache_id: tacheId, apps: [app.id], raison: champRaison.value.trim() });
       } catch (e) {
         // Session déjà ouverte pour cette tâche (par Claude Code, la web app…) : l'ajout y est
         // gratuit, on le fait au lieu d'afficher une erreur et un second bouton (12/12).
@@ -245,7 +253,7 @@ async function preparerSession(reglages: Reglages, app: { id: string; nom: strin
       await reussite('Session ouverte.');
     } catch (e) {
       afficherErreur(versErreurApi(e));
-      boutonOuvrir.disabled = false;
+      mettreAJour();
     }
   }
 
@@ -260,21 +268,8 @@ async function preparerSession(reglages: Reglages, app: { id: string; nom: strin
       });
       return;
     }
-    const echeance = Date.now() + ATTENTE_OUVERTURE_S * 1000;
-    boutonOuvrir.hidden = true;
-    boutonAnnuler.hidden = false;
-    const tic = () => {
-      const restant = Math.max(0, Math.ceil((echeance - Date.now()) / 1000));
-      compte.textContent = `Envoi dans ${restant} s…`;
-      if (restant === 0) {
-        arreterCompte();
-        void envoyer();
-      }
-    };
-    tic();
-    minuterie = window.setInterval(tic, 200);
+    void envoyer();
   });
-  boutonAnnuler.addEventListener('click', arreterCompte);
 }
 
 // ─── Réessayer ──────────────────────────────────────────────────────────────────────────────

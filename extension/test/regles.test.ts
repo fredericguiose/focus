@@ -11,7 +11,9 @@ import {
   decider,
   domainesBloques,
   etatQuestion,
+  etatRaison,
   prochainePose,
+  raisonMinimale,
   questionsDues,
   finDuBlocage,
   validerPlanning,
@@ -213,5 +215,20 @@ describe('questions posées dans le navigateur', () => {
     assert.deepEqual(etatQuestion(question, T0), { avantContinuerS: 5, avantExpirationS: 65, peutContinuer: false, expiree: false });
     assert.equal(etatQuestion(question, T0 + 5000).peutContinuer, true);
     assert.equal(etatQuestion(question, T0 + 65_000).expiree, true);
+  });
+});
+
+describe("raison d'ouverture d'une session (12/12 : à la place des 10 s)", () => {
+  test("la longueur est celle que l'API annonce, à défaut 20", () => {
+    assert.equal(raisonMinimale(35), 35);
+    assert.equal(raisonMinimale(0), 20);
+    assert.equal(raisonMinimale(undefined), 20);
+    assert.equal(raisonMinimale('30'), 20);
+  });
+
+  test('les espaces de bord ne comptent pas ; le compteur dit où on en est', () => {
+    assert.deepEqual(etatRaison('   trop court   ', 20), { longueur: 10, suffit: false, texte: '10 / 20 caractères' });
+    assert.deepEqual(etatRaison('Relire la correction.', 20), { longueur: 21, suffit: true, texte: '21 / 20 caractères' });
+    assert.equal(etatRaison('', 20).suffit, false);
   });
 });
