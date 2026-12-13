@@ -253,7 +253,8 @@ describe('nuit — configuration', () => {
   });
 
   it('erreurs : engagement inconnu, routine sans mode qui lit sous_plancher, programme absent', () => {
-    expect(erreurs(remplacer(yamlDeNuit(), 'retirables: [sport]', 'retirables: [natation]'))).toEqual([
+    // Ancres avec leur indentation : la configuration d'exemple cite les mêmes clés en commentaire.
+    expect(erreurs(remplacer(yamlDeNuit(), '    retirables: [sport]\n', '    retirables: [natation]\n'))).toEqual([
       'sommeil.nuit.retirables[0] : engagement inconnu « natation »',
     ]);
     const sansMode = yamlDeNuit().split('modes: [SHORT_NIGHT, NIGHT_LOCK').join('modes: [NIGHT_LOCK');
@@ -261,7 +262,7 @@ describe('nuit — configuration', () => {
       'routines.semaine.modes : sommeil.nuit.sous_plancher est posé : la routine doit lister, avant le verrou de nuit, un mode dont « quand » cite sous_plancher',
       'routines.conges.modes : sommeil.nuit.sous_plancher est posé : la routine doit lister, avant le verrou de nuit, un mode dont « quand » cite sous_plancher',
     ]);
-    expect(erreurs(remplacer(yamlDeNuit(), 'ferme_programmes: [musique]', 'ferme_programmes: [youtube]'))).toEqual([
+    expect(erreurs(remplacer(yamlDeNuit(), '    effets: { bloque: [musique], ferme_programmes: [musique]', '    effets: { bloque: [musique], ferme_programmes: [youtube]'))).toEqual([
       "modes.SHORT_NIGHT.effets.ferme_programmes[0] : « youtube » n'a aucun programme à fermer (apps.<app>.programmes)",
     ]);
     expect(erreurs(remplacer(yamlDeNuit(), 'programmes: [com.spotify.Client, spotify]', 'programmes: ["/usr/bin/spotify"]'))[0]).toContain('programme invalide');

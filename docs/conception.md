@@ -49,6 +49,28 @@ le coucher le plus tardif admissible est lever − minimum − endormissement (r
 `reveil_libre` (global, surchargé par routine, §2.7) est le **plafond** du lever : jamais plus
 tard, même sans engagement (§3.1).
 
+**Nuit (12/12, facultatif).** Sans le bloc `nuit`, une nuit commencée ne se rouvre plus et rien ne
+descend sous le plancher (règles du 02/12). Avec lui :
+```yaml
+sommeil:
+  nuit:
+    apres_verrou:  { pas_max: "30min", raison_min: 100, phrase: true }  # reculer le coucher une fois le verrou posé
+    sous_plancher: { raison_min: 200, phrase: true }                    # renoncer au coucher de la nuit (« mode −6 h »)
+    retirables: [salle]   # engagements du lendemain proposés au retrait avant de descendre sous le plancher
+```
+- `apres_verrou` : le coucher recule encore après le verrou, de `pas_max` au plus à partir de
+  maintenant, autant de fois que nécessaire. Friction `verrou` : raison de `raison_min` caractères
+  (jamais moins de 50) et, si `phrase` (défaut vrai), une phrase à recopier qui dit ce que le
+  report coûte (« Je repousse mon coucher à 23:40 et je dormirai 6h20 au lieu de 8h00. »). Les
+  plafonds de sommeil du §3.4 tiennent toujours.
+- `sous_plancher` : l'exception `sous_plancher` lève le coucher de la nuit en cours (§3.4). La
+  routine doit lister, avant son verrou de nuit, un mode dont `quand` cite la condition
+  `sous_plancher` (§2.6) : c'est lui qui s'applique tant que le mode dure.
+- `retirables` : quand un coucher demandé laisserait moins que le plafond de sommeil, le refus dit
+  ce qu'on gagne à retirer un engagement du lendemain. Proposés : les engagements facultatifs et
+  ceux de cette liste (« certains engagements sont obligatoires comme les cours » : ceux-là n'y
+  figurent pas).
+
 ### 2.3 Engagements
 Une raison de se lever. Un engagement répond à **trois questions indépendantes** :
 ```yaml
@@ -130,6 +152,17 @@ modes:
 - `sessions` : `autorisees` (défaut) ou `interdites`.
 - `effets` : `bloque` (`tout` ou liste de groupes/apps), `sauf` (apps jamais bloquées par ce
   mode), `verrouiller_session` (PC : session verrouillée, tous comptes), `fermer_comptes_hors_travail`.
+  12/12 : `noir_et_blanc` (PC : écran en niveaux de gris tant que le mode dure) et
+  `ferme_programmes` (groupes ou apps dont les programmes sont fermés sur PC ; une app déclare les
+  siens par `programmes: [com.spotify.Client]`, nom de processus ou identifiant Flatpak). Bloquer
+  les domaines d'une application déjà connectée ne la coupe pas : c'est `ferme_programmes` qui
+  arrête la musique.
+- Mode du coucher levé (12/12), à lister avant le verrou de nuit :
+  ```yaml
+  SHORT_NIGHT:
+    quand: sous_plancher
+    effets: { bloque: [spotify], ferme_programmes: [spotify], noir_et_blanc: true }
+  ```
 
 ### 2.6 Conditions (vocabulaire fermé)
 | Condition | Vraie quand |
@@ -141,6 +174,7 @@ modes:
 | `recap_fait` | aucune tâche non terminée portant l'étiquette `todoist.etiquette_recap` avec une échéance ≤ jour courant − `todoist.recap_tolerance_jours` (défaut 1) |
 | `prioritaires_faites` | aucune tâche non terminée, échéance **≤ jour courant** (du jour **et en retard** : une P1/P2 en retard bloque la soirée, décision du propriétaire), priorité dans `todoist.prioritaires` (défaut `[p1, p2]`), hors étiquettes `todoist.etiquettes_exclues` et hors tâches non assignées à l'utilisateur |
 | `aucun_retard` | toutes les tâches de la **photo des retards** du jour courant sont terminées (§4.4) |
+| `sous_plancher` | (12/12) le coucher de la nuit en cours est levé : la dernière exception de nuit de la journée est `sous_plancher`, à partir de l'instant où elle a été créée. Faux dès que « Je vais dormir » (ou un coucher redonné) la suit, et au lever. Jamais proposé comme une issue par l'explication d'un mode (§3.7) : on y entre par une décision payée. |
 | `nombre_de_taches: { filtre, au_plus }` | forme générale : `filtre = { jour: aujourd_hui \| retard \| les_deux, priorites, etiquettes_incluses, etiquettes_exclues }` |
 | `tous: [...]`, `un_parmi: [...]`, `pas: c` | combinaisons |
 
@@ -362,7 +396,30 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   |---|---|---|---|
   | avant ouverture(D) | `raison` ≥ 50 caractères | sommeil prévu ≥ `minimum` | aucune |
   | après ouverture(D), avant coucher(D) | `raison` ≥ 50 caractères | sommeil ≥ `plancher_nuit` si au moins une P1/P2 du jour D est faite (même compte que le prorata), sinon ≥ `minimum` (02/12 : « si j'ai fait aucune tâche ok sinon non ») | aucune (02/12) |
-  | après coucher(D) (verrou posé) | — | — | **refus** pour `coucher` : « la nuit a commencé à HH:MM : le verrou est posé, le coucher ne recule plus » |
+  | après coucher(D) (verrou posé), sans `sommeil.nuit.apres_verrou` | — | — | **refus** pour `coucher` : « la nuit a commencé à HH:MM : le verrou est posé, le coucher ne recule plus » |
+  | après coucher(D), avec `sommeil.nuit.apres_verrou` (12/12) | `verrou` : raison ≥ `raison_min`, phrase recopiée | les mêmes qu'après l'ouverture | nouveau coucher ≤ maintenant + `pas_max` (« après le verrou, le coucher recule de 0h30 au plus à la fois : HH:MM au plus tard ») ; une heure déjà passée est refusée ; autant de fois que nécessaire |
+
+  **Après le verrou** (12/12, CDC §18 : « j'aimerais grave augmenter la friction que juste le JE NE
+  PEUX PAS DECALER »). La phrase à recopier est écrite par le moteur à partir du prix (`phraseAttendue`) :
+  l'heure demandée et le sommeil qui reste, donc jamais deux fois la même ; elle se compare sans
+  casse, accents, ponctuation ni espaces (`memePhrase`). Le prix porte aussi `raisonMin` et
+  `coucherAuPlusTard` (maintenant + `pas_max`). Le report accepté est une décision de nuit ; le
+  planning repasse au mode du soir jusqu'au nouveau coucher.
+  **Sous le plafond de sommeil** (12/12 : « proposer de retirer les engagements du lendemain qui
+  peuvent l'être ») : le refus d'un `coucher` de la nuit en cours porte `retirables` (un engagement
+  du lendemain, le lever qu'on obtient sans lui, le sommeil gagné, raison exigée ou non ; seulement
+  si le lever recule vraiment) et `sousPlancherPossible` quand renoncer au coucher est permis.
+  **Renoncer au coucher** (12/12, mode « −6 h ») : exception `sous_plancher` (`nuit`). Admise pour
+  la nuit en cours, une fois la soirée ouverte, si `sommeil.nuit.sous_plancher` existe ; friction
+  `sous_plancher` : raison ≥ `raison_min` et phrase recopiée (« Je renonce à mon coucher de cette
+  nuit. Je me lève à 05:30 et chaque minute passée debout est du sommeil perdu. ») ; le prix
+  rappelle les `retirables`. Une fois enregistrée, la nuit n'a plus de coucher : `coucherApplique`
+  vaut le lever suivant (la nuit ne commence pas, le verrou de nuit ne tombe pas), la dette de la
+  nuit vaut une nuit entière, `journee.sousPlancherDepuis` porte l'instant d'entrée, la condition
+  `sous_plancher` est vraie (§2.6) et plus aucun plafond de sommeil n'est opposé à cette nuit.
+  On en sort par « Je vais dormir » (`avancer_coucher`, toujours un resserrement : libre) ou par un
+  coucher redonné ; au plus tard au lever. Journalisée comme une décision de nuit, comptée par
+  `reportsDuCoucher` (`sansCoucher`).
 
   02/12 (CDC §17) : plus de phrase, plus de « une fois par nuit ». Le coucher se repousse autant
   de fois que voulu jusqu'au verrou, une raison à chaque fois ; `plancher_nuit` reste absolu.
@@ -537,6 +594,7 @@ désactivé. En local, un seul hôte sert tout. Détails, routes par hôte et mi
 |---|---|---|---|
 | GET | `/v1/planning` | appareil | planning de l'appareil (§4.3) ; vaut ping (met à jour `vu_le`) |
 | POST | `/v1/accuses` | appareil | `{ action, pose_le }` : verrou posé ; `pose_le` à plus de 2 jours de l'heure du serveur : 400 |
+| POST | `/v1/exceptions/prix`, `/v1/exceptions` | interface | 12/12 : champ `phrase` (la phrase recopiée) en plus de `raison` ; type `sous_plancher` (`nuit` facultative : la nuit en cours) ; le prix renvoie, quand le moteur les donne, `raison_min`, `phrase_attendue`, `coucher_au_plus_tard`, `retirables: [{ date, engagement, nom, lever_apres, gain_min, raison_exigee }]`, `sous_plancher_possible` |
 | POST | `/v1/evenements` | appareil | lot : `{ type: reconnexion \| acces \| arret, ... }` ; `arret` (12/12) : `{ debut, fin, cause: systeme \| service \| inconnue }`, le client ne tournait pas pendant cette période (§5) |
 | GET | `/v1/statut` | interface | mode par appareil et raison, journée (lever, coucher, ouverture), phase, actions possibles, engagements de demain, dette des 7 dernières nuits, régularité des couchers et des levers, sessions, dernier ping (§4.6) |
 | POST | `/v1/actualiser` | interface | bouton « actualiser » de la web app : synchro Todoist immédiate de l'utilisateur (code du cron, `rafraichirTodoist` ; elle compte pour la cadence `synchro.todoist`), cache des calculs effacé (statut et plannings), renvoie le statut frais (même corps que `GET /v1/statut`). Anti-abus : au plus une synchro forcée toutes les 15 s par utilisateur (verrou `synchro_forcee:<utilisateur>` à échéance), au-delà le cache est seulement effacé. Todoist en panne : 502 `todoist_indisponible` |
@@ -864,14 +922,22 @@ Champs calculés à partir de la journée courante J (contrat partagé avec la w
   "sessions": [ … ], "sessions_du_jour": { "cumul_min", "plafond_min" }, "todoist": { … }
 }
 ```
-- `phase` : `nuit` si maintenant ≥ coucher appliqué(J) ; `soiree` si ≥ ouverture(J) ; sinon `journee`.
+- `phase` : `sans_coucher` (12/12) si le coucher de la nuit est levé (`journee.sous_plancher_depuis`
+  ≤ maintenant) ; sinon `nuit` si maintenant ≥ coucher appliqué(J) ; `soiree` si ≥ ouverture(J) ;
+  sinon `journee`.
 - `je_vais_dormir` : disponible si maintenant < coucher appliqué(J) ; sinon motif « la nuit a
   déjà commencé à HH:MM » (même règle que le moteur, §3.4).
 - `decaler_coucher` : `raison` avant l'ouverture (desserrer demande une raison, resserrer reste
   libre) ; `decision_de_nuit` après l'ouverture (motif « soirée ouverte depuis HH:MM », raison
   seule, autant de fois que voulu, 02/12) ; `indisponible` la nuit (motif « la nuit a commencé à
-  HH:MM : le verrou est posé, le coucher ne recule plus »). Indicatif : le prix exact passe par
-  `/v1/exceptions/prix`.
+  HH:MM : le verrou est posé, le coucher ne recule plus »), ou `verrou` avec `pas_max_min` si
+  `sommeil.nuit.apres_verrou` existe (12/12) ; `indisponible` quand le coucher est levé.
+  Indicatif : le prix exact passe par `/v1/exceptions/prix`.
+- `sous_plancher` (12/12, absent sans `sommeil.nuit.sous_plancher`) : `{ disponible, motif,
+  en_cours, plancher_min, effets: { noir_et_blanc, ferme: [noms d'apps] } }`. Disponible de
+  l'ouverture de la soirée au lever, tant que le mode n'est pas en cours ; `plancher_min` nomme le
+  mode dans l'interface (« Mode −6 h ») ; `effets` est lu dans le mode de la routine qui cite
+  `sous_plancher`.
 - `soiree` (02/12) : `{ ouverture, prorata: [{ taches, faites, total, ouverture, si_tout_fait,
   si_rien_fait, bonus_des }] }` (`detailOuverture` du moteur), une entrée par condition au prorata
   du mode qui porte `$ouverture` (dimanche : P1/P2 et retards ; vide sans prorata) : l'heure si rien
@@ -1136,6 +1202,16 @@ l'utilisateur, affiche les questions et l'ouverture de session). Ils se parlent 
   (jamais de compte désactivé, 01/11 : pas de risque d'être enfermé dehors si le service plante).
 - Service : `kardianos/service`. Questions : `ncruces/zenity` (sous Linux, le programme
   `zenity` doit être installé).
+- Mode du coucher levé (12/12). Le planning porte, quand le mode les demande, `actions.noir_et_blanc`
+  et `actions.fermer_programmes`, et à sa racine `sans_coucher: { depuis, coucher_prevu, jusqua }`.
+  `focusd` ferme à chaque passage (2 s) les programmes nommés (paquet `programmes` : processus des
+  comptes ordinaires, UID ≥ 1000, reconnus par leur nom court, leur exécutable ou leur portée
+  Flatpak `app-flatpak-<id>-` ; SIGTERM). L'agent, dans la session, met l'écran en noir et blanc
+  (paquet `ecran` : sous GNOME, la loupe d'accessibilité avec `mag-factor` 1 et `color-saturation`
+  0 ; les réglages d'avant sont gardés dans `~/.local/state/focus/ecran.json` et rendus à la sortie
+  du mode, même après un redémarrage de l'agent) et notifie toutes les 30 min « Il est temps d'aller
+  dormir », avec le sommeil perdu depuis le coucher prévu. Hors GNOME et sous Windows : les deux
+  effets sont journalisés, pas appliqués.
 - Arrêts journalisés (12/12, paquet `pouls`) : `focusd` écrit toutes les 30 s une trace de vie
   dans `<dossier d'état>/pouls.json` (`{ vu, arret? }`) et, à l'ordre d'arrêt du service, note
   l'heure et la cause : `systeme` (la machine s'éteint ou redémarre : sous Linux

@@ -15,6 +15,15 @@ sommeil:
   # endormissement: "30min"
   # Régularité : deux levers d'une même fenêtre de 7 jours ont au plus cet écart (défaut 2h).
   ecart_lever_max: "2h"
+  # Nuit (facultatif). Sans ce bloc, une nuit commencée ne se rouvre plus. Avec lui, le coucher
+  # recule encore après le verrou, par petits pas payés d'une raison plus longue et d'une phrase à
+  # recopier ; sous le plancher, le refus propose de retirer un engagement du lendemain, et on peut
+  # renoncer au coucher de la nuit (il faut alors, dans chaque routine, un mode `quand: sous_plancher`
+  # listé avant le verrou de nuit : voir SHORT_NIGHT plus bas).
+  # nuit:
+  #   apres_verrou: { pas_max: "30min", raison_min: 100 }
+  #   sous_plancher: { raison_min: 200 }
+  #   retirables: [sport]
 
 # Plafond du lever : jamais plus tard, même sans engagement. Le lever d'un jour est le réveil
 # de son engagement le plus tôt, sinon ce plafond, puis abaissé par la règle de régularité.
@@ -70,6 +79,13 @@ modes:
     quand: toujours
     effets: { bloque: [ia_conversationnelle, divertissement, navigateurs], fermer_comptes_hors_travail: true }
     sessions: autorisees
+  # Mode du coucher levé (voir sommeil.nuit) : rien n'est verrouillé, mais l'écran du PC passe en noir
+  # et blanc et la musique s'arrête, jusqu'à « Je vais dormir » ou au lever. `ferme_programmes` vise
+  # des apps qui déclarent leurs programmes (apps: { musique: { nom: Spotify, domaines:
+  # [open.spotify.com], programmes: [com.spotify.Client] } }).
+  # SHORT_NIGHT:
+  #   quand: sous_plancher
+  #   effets: { bloque: [musique], ferme_programmes: [musique], noir_et_blanc: true }
 
 routines:
   semaine:
