@@ -7,18 +7,18 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
+import { Textarea } from '@/components/ui/textarea';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { AppBloquee, GroupeBloque, TacheSession } from '@/api/contrat';
 import { type ErreurFocus, versErreurFocus } from '@/api/erreur';
 import { useAppsBloquees } from '@/hooks/useAppsBloquees';
-import { useCompteARebours } from '@/hooks/useCompteARebours';
 import { useFocus, useHeureServeur, useStatut } from '@/hooks/useFocus';
 import { libelleAppareil } from '@/lib/appareils';
 import { basculerGroupe, etatGroupe, type GroupeAffiche, regrouperApps } from '@/lib/groupes';
 import { phrase } from '@/lib/texte';
-import { ATTENTE_OUVERTURE_S, tacheEligible } from '@/lib/attente';
+import { raisonSessionMin, tacheEligible } from '@/lib/attente';
 import { formaterDuree, formaterHeure } from '@/lib/temps';
 import { cn } from '@/lib/utils';
 import { ErreurAffichee } from './ErreurAffichee';
@@ -166,12 +166,17 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
   const [taches, setTaches] = useState<TacheSession[] | null>(null);
   const [tacheId, setTacheId] = useState<string>('');
   const [apps, setApps] = useState<string[]>([]);
+  // 12/12 : une raison à la place des 10 s d'attente (« pourquoi j'ai besoin de cette app »).
+  const [raison, setRaison] = useState('');
+  const [raisonMin, setRaisonMin] = useState(() => raisonSessionMin(0));
   const [erreur, setErreur] = useState<ErreurFocus | null>(null);
   const [envoi, setEnvoi] = useState(false);
 
   const chargerTaches = useCallback(async () => {
     try {
-      setTaches((await api.taches()).taches);
+      const reponse = await api.taches();
+      setTaches(reponse.taches);
+      setRaisonMin(raisonSessionMin(reponse.raison_min));
     } catch (e) {
       setErreur(versErreurFocus(e));
     }
@@ -185,16 +190,20 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
   const autorisees = etat !== undefined;
   const { apps: appsBloquees, erreur: erreurApps } = useAppsBloquees(autorisees ? etat : undefined);
   const tache = taches?.find((t) => t.id === tacheId);
-  const pret = autorisees && tache !== undefined && tacheEligible(tache, maintenant) && apps.length > 0;
+  const choisie = autorisees && tache !== undefined && tacheEligible(tache, maintenant) && apps.length > 0;
+  const longueur = raison.trim().length;
+  const pret = choisie && longueur >= raisonMin;
 
   async function envoyer() {
     if (!tacheId) return;
     setEnvoi(true);
+    setErreur(null);
     try {
-      await api.ouvrirSession({ appareil, tache_id: tacheId, apps });
+      await api.ouvrirSession({ appareil, tache_id: tacheId, apps, raison: raison.trim() });
       toast.success('Session ouverte', { description: "L'appareil débloque les apps d'ici une minute." });
       setTacheId('');
       setApps([]);
+      setRaison('');
       await rafraichir();
       surTermine?.();
     } catch (e) {
@@ -204,8 +213,7 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
     }
   }
 
-  const compte = useCompteARebours(ATTENTE_OUVERTURE_S, () => void envoyer());
-  const occupe = compte.actif || envoi;
+  const occupe = envoi;
 
   return (
     <div className="grid gap-6">
@@ -309,31 +317,31 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
 
       <ErreurAffichee erreur={erreur} />
 
-      {compte.actif ? (
-        <div className="bg-muted/50 grid gap-3 rounded-xl border p-4" role="status">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm font-medium tabular-nums">Envoi dans {compte.restantS} s…</span>
-            <Button variant="outline" size="sm" onClick={compte.annuler}>
-              Annuler
-            </Button>
-          </div>
-          <Progress value={((ATTENTE_OUVERTURE_S - compte.restantS) / ATTENTE_OUVERTURE_S) * 100} aria-label="Compte à rebours" />
+      <div className="grid gap-2">
+        <Label htmlFor="session-raison">Pourquoi en avez-vous besoin ?</Label>
+        <Textarea
+          id="session-raison"
+          value={raison}
+          onChange={(e) => setRaison(e.target.value)}
+          rows={2}
+          maxLength={500}
+          disabled={occupe}
+          placeholder="Ce que vous allez y faire pour cette tâche."
+        />
+        <div className="flex items-center gap-3">
+          <Progress
+            value={Math.min(100, (longueur / raisonMin) * 100)}
+            aria-label="Longueur de la raison"
+            className={cn('h-1.5 flex-1', longueur >= raisonMin && '[&>[data-slot=progress-indicator]]:bg-succes')}
+          />
+          <span aria-live="polite" className={cn('text-xs tabular-nums', longueur >= raisonMin ? 'text-succes font-medium' : 'text-muted-foreground')}>
+            {longueur} / {raisonMin} caractères
+          </span>
         </div>
-      ) : (
-        <div className="grid gap-2">
-          <Button
-            size="lg"
-            disabled={!pret || envoi}
-            onClick={() => {
-              setErreur(null);
-              compte.lancer();
-            }}
-          >
-            {envoi ? 'Envoi…' : 'Ouvrir la session'}
-          </Button>
-          <p className="text-muted-foreground text-center text-xs">L'envoi part {ATTENTE_OUVERTURE_S} s après le clic : le temps de se demander si c'est nécessaire.</p>
-        </div>
-      )}
+      </div>
+      <Button size="lg" disabled={!pret || envoi} onClick={() => void envoyer()}>
+        {envoi ? 'Envoi…' : 'Ouvrir la session'}
+      </Button>
     </div>
   );
 }

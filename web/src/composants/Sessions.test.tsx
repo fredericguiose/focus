@@ -88,27 +88,25 @@ describe('ouverture de session', () => {
     expect(screen.getByRole<HTMLButtonElement>('radio', { name: /Exercices de probabilités/ }).disabled).toBe(false);
   });
 
-  it('n’envoie qu’après un compte à rebours de 10 s', async () => {
+  it('une raison à la place de l’attente (12/12) : l’envoi part dès qu’elle est assez longue', async () => {
     const { ouvrir } = await preparer();
     expect(bouton('Ouvrir la session').disabled).toBe(true);
 
     choisir();
+    // Tâche et apps choisies : il manque encore la raison.
+    expect(bouton('Ouvrir la session').disabled).toBe(true);
+    expect(screen.getByText('0 / 20 caractères')).toBeTruthy();
+    const raison = screen.getByLabelText('Pourquoi en avez-vous besoin ?');
+    fireEvent.change(raison, { target: { value: '  trop court  ' } });
+    expect(screen.getByText('10 / 20 caractères')).toBeTruthy();
+    expect(bouton('Ouvrir la session').disabled).toBe(true);
+    fireEvent.change(raison, { target: { value: ' Regarder la correction des exercices. ' } });
+    expect(bouton('Ouvrir la session').disabled).toBe(false);
+
     fireEvent.click(bouton('Ouvrir la session'));
-    expect(screen.getByText('Envoi dans 10 s…')).toBeTruthy();
-    const barre = () => screen.getByRole('progressbar', { name: 'Compte à rebours' });
-    expect(barre().getAttribute('aria-valuenow')).toBe('0');
-
-    await avancer(4_000);
-    expect(screen.getByText('Envoi dans 6 s…')).toBeTruthy();
-    expect(barre().getAttribute('aria-valuenow')).toBe('40');
-
-    await avancer(5_000);
-    expect(screen.getByText('Envoi dans 1 s…')).toBeTruthy();
-    expect(ouvrir).not.toHaveBeenCalled();
-
-    await avancer(1_000);
+    await avancer(50);
     expect(ouvrir).toHaveBeenCalledTimes(1);
-    expect(ouvrir).toHaveBeenCalledWith({ appareil: 'pc_linux', tache_id: 't1', apps: ['youtube', 'x'] });
+    expect(ouvrir).toHaveBeenCalledWith({ appareil: 'pc_linux', tache_id: 't1', apps: ['youtube', 'x'], raison: 'Regarder la correction des exercices.' });
     await avancer(50);
     expect(screen.getByText('Session ouverte')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -136,17 +134,6 @@ describe('ouverture de session', () => {
     expect(tout.getAttribute('data-state')).toBe('checked');
     // Gmail n'est pas bloqué en Travail : il n'est pas proposé.
     expect(screen.queryByRole('checkbox', { name: 'Gmail' })).toBeNull();
-  });
-
-  it('« Annuler » pendant l’attente n’envoie rien', async () => {
-    const { ouvrir } = await preparer();
-    choisir();
-    fireEvent.click(bouton('Ouvrir la session'));
-    await avancer(5_000);
-    fireEvent.click(bouton('Annuler'));
-    await avancer(10_000);
-    expect(ouvrir).not.toHaveBeenCalled();
-    expect(bouton('Ouvrir la session').disabled).toBe(false);
   });
 });
 

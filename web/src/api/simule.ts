@@ -52,6 +52,8 @@ const PRIX_DU_REPORT_MIN = 20;
 const ATTENTES_S = [0, 3, 5, 10, 15, 20];
 const EXPIRATION_QUESTION_S = 60;
 const DELAI_NOUVELLE_TACHE_MIN = 15;
+/** Raison exigée pour ouvrir une session (dans la vraie configuration : `sessions.raison_min`). */
+const RAISON_SESSION_MIN = 20;
 const PLAFOND_SESSIONS_MIN = 180;
 /** Dettes fictives des sept dernières nuits, en minutes (négatif = avance). */
 const DETTES_FICTIVES = [35, -10, 50, 0, 75, 20, -25];
@@ -1170,6 +1172,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
           priorite: x.priorite,
           eligible_le: versInstant(x.creeeLe + DELAI_NOUVELLE_TACHE_MIN * MINUTE),
         })),
+        raison_min: RAISON_SESSION_MIN,
       })),
 
     appsBloquees: (appareil) => servir(() => trouverAppareil(appareil.appareil, maintenant()).apps_bloquees ?? []),
@@ -1193,6 +1196,11 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         const permises = new Set((appareil.apps_bloquees ?? []).map((a) => a.id));
         if (corps.apps.length === 0 || corps.apps.some((a) => !permises.has(a))) {
           throw new ErreurFocus('apps_invalides', 'Choisissez au moins une app bloquée sur cet appareil.', 400);
+        }
+        // Comme l'API quand `sessions.raison_min` est posé : jugée en dernier.
+        const fournis = (corps.raison ?? '').trim().length;
+        if (fournis < RAISON_SESSION_MIN) {
+          throw new ErreurFocus('raison_requise', `Ouvrir une session demande une raison d'au moins ${RAISON_SESSION_MIN} caractères (${fournis} fournis).`, 400);
         }
         compteur += 1;
         const nouvelle: SessionInterne = {

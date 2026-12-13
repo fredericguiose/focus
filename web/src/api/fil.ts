@@ -107,6 +107,8 @@ export interface StatutFil {
 export interface TachesFil {
   journee?: string;
   taches: { id: string; nom: string; priorite: Priorite; eligible_le: string; eligible?: boolean }[];
+  /** Absent d'une API d'avant le 12/12. */
+  raison_min?: number;
 }
 
 export interface PrixFil {
@@ -210,7 +212,7 @@ export function statutDepuisFil(s: StatutFil): ReponseStatut {
 }
 
 export function tachesDepuisFil(t: TachesFil): ReponseTaches {
-  return { taches: t.taches.map(({ id, nom, priorite, eligible_le }) => ({ id, nom, priorite, eligible_le })) };
+  return { taches: t.taches.map(({ id, nom, priorite, eligible_le }) => ({ id, nom, priorite, eligible_le })), raison_min: t.raison_min ?? 0 };
 }
 
 export function prixDepuisFil(p: PrixFil): PrixException {

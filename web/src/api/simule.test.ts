@@ -237,7 +237,10 @@ describe('API simulée : sessions', () => {
 
   it('ouvre une session : la question est renvoyée tout de suite, posée plus tard (comme l’API réelle)', async () => {
     const sim = simulation();
-    await sim.api.ouvrirSession({ appareil: 'pc_linux', tache_id: 't2', apps: ['youtube'] });
+    // 12/12 : une raison à la place des 10 s d'attente ; sans elle, l'ouverture est refusée.
+    expect(await erreurDe(sim.api.ouvrirSession({ appareil: 'pc_linux', tache_id: 't2', apps: ['youtube'] }))).toMatchObject({ erreur: 'raison_requise' });
+    expect((await sim.api.taches()).raison_min).toBe(20);
+    await sim.api.ouvrirSession({ appareil: 'pc_linux', tache_id: 't2', apps: ['youtube'], raison: 'Regarder la correction filmée.' });
     const session = (await sim.api.statut()).sessions.find((s) => s.tache?.id === 't2');
     expect(session?.domaines).toEqual(['m.youtube.com', 'www.youtube.com', 'youtu.be', 'youtube.com']);
     expect(session?.question).toMatchObject({ posee_a: '2026-11-03T14:00:30Z', attente_s: 0 });

@@ -1,7 +1,13 @@
 import type { Question, TacheSession } from '@/api/contrat';
 
-/** Attente imposée par l'interface avant d'envoyer une ouverture de session. */
-export const ATTENTE_OUVERTURE_S = 10;
+/**
+ * 12/12 : ouvrir une session demande d'écrire pourquoi on a besoin de l'app, à la place des 10 s
+ * d'attente. Longueur demandée par l'interface tant que l'API n'en exige pas une (`raison_min`).
+ */
+export const RAISON_SESSION_PAR_DEFAUT = 20;
+
+/** Longueur de la raison à écrire : celle que l'API exige, à défaut celle de l'interface. */
+export const raisonSessionMin = (exigee: number) => (exigee > 0 ? exigee : RAISON_SESSION_PAR_DEFAUT);
 
 export interface EtatQuestion {
   /** Secondes avant que « Je continue » soit accepté par l'API (0 = maintenant). */

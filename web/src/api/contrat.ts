@@ -430,6 +430,8 @@ export interface TacheSession {
 /** GET /v1/taches */
 export interface ReponseTaches {
   taches: TacheSession[];
+  /** Longueur de la raison que l'API exige pour ouvrir une session ; 0 : elle ne l'exige pas. */
+  raison_min: number;
 }
 
 /** POST /v1/sessions */
@@ -437,6 +439,8 @@ export interface CorpsOuvertureSession {
   appareil: string;
   tache_id: string;
   apps: string[];
+  /** Pourquoi on a besoin de ces apps (12/12 : à la place des 10 s d'attente). */
+  raison?: string;
 }
 
 /** POST /v1/sessions/:id/reponse */
