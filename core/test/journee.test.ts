@@ -154,6 +154,13 @@ describe('engagementsPrevus', () => {
     expect(journee({ ...ctx, exceptions }, '2026-12-21').lever).toBe('2026-12-21T05:30:00Z');
   });
 
+  it('un engagement de la configuration ajouté un autre jour (séance déplacée) garde son nom', () => {
+    const exceptions = [exception({ type: 'ajoute', date: '2026-11-07', libelle: 'sport', heure: '09:00', preparationMin: 30 }, '2026-11-01T10:00:00Z')];
+    expect(engagementsPrevus({ ...ctx, exceptions }, '2026-11-07')).toEqual([
+      { id: 'sport', nom: 'Sport', reveil: '2026-11-07T07:30:00Z', heure: '2026-11-07T08:00:00Z', obligatoire: true, origine: 'exception' },
+    ]);
+  });
+
   it('jour sans engagement : liste vide', () => {
     expect(engagementsPrevus(ctx, '2026-11-07')).toEqual([]);
   });

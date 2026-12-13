@@ -212,7 +212,7 @@ const schemaEngagement = z
     preparation: dureeOuMinutes.optional(),
     reveil: heure.optional(),
     obligatoire: z.boolean().default(true),
-    verification: z.strictObject({ mesure: texte }).optional(),
+    verification: z.strictObject({ mesure: texte, etiquette: texte.optional() }).optional(),
   })
   .superRefine((e, ctx) => {
     if (e.verification && !(TYPES_DE_MESURE as readonly string[]).includes(e.verification.mesure)) {
@@ -220,6 +220,13 @@ const schemaEngagement = z
         code: 'custom',
         path: ['verification', 'mesure'],
         message: inconnu('type de mesure inconnu', e.verification.mesure, [...TYPES_DE_MESURE]),
+      });
+    }
+    if (e.verification && (e.verification.mesure === 'coche') !== (e.verification.etiquette !== undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['verification', 'etiquette'],
+        message: "etiquette va avec mesure: coche, et seulement avec elle (l'étiquette Todoist de la tâche à cocher)",
       });
     }
     if (e.preparation !== undefined && e.heure === undefined) {
@@ -435,7 +442,7 @@ function normaliser(b: ConfigBrute): Config {
         preparationMin: e.preparation,
         reveil: e.reveil,
         obligatoire: e.obligatoire,
-        verification: e.verification && { mesure: e.verification.mesure as TypeMesure },
+        verification: e.verification && sansIndefinis({ mesure: e.verification.mesure as TypeMesure, etiquette: e.verification.etiquette }),
       }),
     ),
     apps: surTout(b.apps, (a): App => sansIndefinis({ nom: a.nom, domaines: a.domaines, iphone: a.iphone })),
@@ -772,7 +779,7 @@ const CLES_CONNUES = [
   'reports_max', 'jours_minimum', 'plafond_quotidien', 'plafonds_apps', 'temps_actif', 'marge', 'exemptions', 'app', 'attentes_s', 'delai_nouvelle_tache',
   'expiration_question_s', 'intervalle_question', 'pc', 'apres', 'avant', 'decale_par', 'prorata', 'taches', 'rien_fait',
   'plancher_bonus', 'filtre', 'au_plus',
-  'priorites', 'etiquettes_incluses', 'verification', 'mesure', 'synchro', 'xiaomi', 'hevy', 'google_agenda', 'agenda',
+  'priorites', 'etiquettes_incluses', 'verification', 'mesure', 'etiquette', 'synchro', 'xiaomi', 'hevy', 'google_agenda', 'agenda',
 ];
 
 /** Clés retirées du schéma : un message qui dit quoi faire plutôt que « clé inconnue ». */

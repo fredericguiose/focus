@@ -27,7 +27,7 @@ export interface ConfigSommeil {
 }
 
 /** Types de mesure que les sources (adaptateurs de l'API) rangent dans `mesures`. */
-export const TYPES_DE_MESURE = ['sommeil', 'seance'] as const;
+export const TYPES_DE_MESURE = ['sommeil', 'seance', 'coche'] as const;
 export type TypeMesure = (typeof TYPES_DE_MESURE)[number];
 
 export interface Engagement {
@@ -37,8 +37,11 @@ export interface Engagement {
   preparationMin?: number;
   /** Obligatoire : le retirer ou le repousser est un desserrage (raison exigée). Facultatif : libre. */
   obligatoire: boolean;
-  /** Fait vérifié par une mesure de ce type le jour même ; absent = engagement non vérifié. */
-  verification?: { mesure: TypeMesure };
+  /**
+   * Fait vérifié par une mesure de ce type le jour même ; absent = engagement non vérifié.
+   * `etiquette` (type `coche`, 12/12) : seule une tâche cochée qui porte cette étiquette compte.
+   */
+  verification?: { mesure: TypeMesure; etiquette?: string };
 }
 
 export interface App {
@@ -235,8 +238,13 @@ export interface FaitsTodoist {
 // ─── Exceptions et sessions ──────────────────────────────────────────────────
 
 export type DemandeException =
-  | { type: 'ajoute'; date: DateLocale; libelle: string; heure?: HeureLocale; preparationMin?: number; reveil?: HeureLocale; obligatoire?: boolean }
-  | { type: 'retire'; date: DateLocale; engagement: string }
+  /** `de` (12/12) : ajouté parce que déplacé depuis ce jour (écrit avec le retrait correspondant). */
+  | { type: 'ajoute'; date: DateLocale; libelle: string; heure?: HeureLocale; preparationMin?: number; reveil?: HeureLocale; obligatoire?: boolean; de?: DateLocale }
+  /**
+   * `vers` (12/12) : retiré parce que déplacé à ce jour. Écrit par l'API avec l'ajout correspondant,
+   * jamais seul : l'engagement n'est alors plus dû le jour d'origine (ce n'est pas un engagement sauté).
+   */
+  | { type: 'retire'; date: DateLocale; engagement: string; vers?: DateLocale }
   /** `preparationMin` ne sert que pour un engagement sans heure (défaut : celle de la config, sinon 30). */
   | { type: 'decale'; date: DateLocale; engagement: string; heure: HeureLocale; preparationMin?: number }
   | { type: 'coucher'; nuit: DateLocale; heure: HeureLocale }
@@ -433,6 +441,8 @@ export interface Mesure {
   type: TypeMesure;
   debut: Instant;
   fin: Instant | null;
+  /** Type `coche` : étiquettes de la tâche cochée. */
+  etiquettes?: string[];
 }
 
 export type StatutEngagement = 'fait' | 'saute_declare' | 'saute_non_declare' | 'facultatif_non_fait' | 'a_faire';

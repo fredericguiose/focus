@@ -5,15 +5,27 @@ import type { Contexte, DateLocale, EngagementVerifie, Mesure, StatutEngagement 
 import { engagementEffectif, engagementsDuJour, exceptionsTriees, routineDuJour } from './journee';
 import { ajouterJours, dateLocale, jourSemaine, lireInstant } from './temps';
 
-/** Engagements de la routine retirés ce jour-là par une exception. */
-function retiresDuJour(contexte: Contexte, date: DateLocale): Set<string> {
+/**
+ * Engagements de la routine absents ce jour-là parce qu'une exception les a retirés. La valeur est
+ * le jour où l'engagement a été déplacé, ou null s'il a simplement été retiré. Un engagement
+ * retiré puis rajouté le même jour n'y figure pas : il est de nouveau dû.
+ */
+export function retraitsDuJour(contexte: Contexte, date: DateLocale): Map<string, DateLocale | null> {
   const { routine } = routineDuJour(contexte.config, date);
   const prevus = new Set(routine.jours[jourSemaine(date)]?.engagements ?? []);
-  const retires = new Set<string>();
+  const retraits = new Map<string, DateLocale | null>();
   for (const { demande: d } of exceptionsTriees(contexte.exceptions)) {
-    if (d.type === 'retire' && d.date === date && prevus.has(d.engagement)) retires.add(d.engagement);
+    if (!('date' in d) || d.date !== date) continue;
+    if (d.type === 'retire' && prevus.has(d.engagement)) retraits.set(d.engagement, d.vers ?? null);
+    else if (d.type === 'ajoute') retraits.delete(d.libelle);
   }
-  return retires;
+  return retraits;
+}
+
+/** Étiquettes Todoist dont une coche vérifie un engagement (l'API ne garde que ces coches). */
+export function etiquettesVerifiees(config: Contexte['config']): string[] {
+  const liste = Object.values(config.engagements).flatMap((e) => (e.verification?.etiquette ? [e.verification.etiquette] : []));
+  return [...new Set(liste)].sort();
 }
 
 /**
@@ -28,15 +40,25 @@ export function verifierEngagements(contexte: Contexte, mesures: Mesure[], du: D
   const resultat: EngagementVerifie[] = [];
   for (let date = du; date <= au; date = ajouterJours(date, 1)) {
     const { routine } = routineDuJour(config, date);
-    const retires = retiresDuJour(contexte, date);
-    const ids = [...new Set([...engagementsDuJour(contexte, date).map((e) => e.id), ...retires])];
+    const presents = engagementsDuJour(contexte, date);
+    const retraits = retraitsDuJour(contexte, date);
+    const ids = [...new Set([...presents.map((e) => e.id), ...retraits.keys()])];
     const passe = date < dateLocale(maintenant, routine.fuseau);
     for (const id of ids) {
-      const type = config.engagements[id]?.verification?.mesure;
-      if (!type) continue;
-      const fait = mesures.some((m) => m.type === type && dateLocale(lireInstant(m.debut), routine.fuseau) === date);
-      const obligatoire = engagementEffectif(config, routine, id, jourSemaine(date))?.obligatoire ?? true;
-      const retire = retires.has(id);
+      const verification = config.engagements[id]?.verification;
+      if (!verification) continue;
+      const { mesure: type, etiquette } = verification;
+      const fait = mesures.some(
+        (m) =>
+          m.type === type &&
+          (etiquette === undefined || (m.etiquettes ?? []).includes(etiquette)) &&
+          dateLocale(lireInstant(m.debut), routine.fuseau) === date,
+      );
+      // Déplacé à un autre jour : il n'est plus dû ici (une mesure le jour même compte quand même).
+      if (retraits.get(id) && !fait) continue;
+      // L'engagement du jour fait foi (un facultatif déplacé le reste) ; retiré, c'est la configuration.
+      const obligatoire = presents.find((e) => e.id === id)?.obligatoire ?? engagementEffectif(config, routine, id, jourSemaine(date))?.obligatoire ?? true;
+      const retire = retraits.has(id);
       let statut: StatutEngagement;
       if (fait) statut = 'fait';
       else if (!obligatoire) statut = retire || passe ? 'facultatif_non_fait' : 'a_faire';

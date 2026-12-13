@@ -5,7 +5,8 @@ import { dettesHebdomadaires, lundiDe, nuitsDeLaSemaine, SEMAINES_DE_BILAN, sema
 import { JOURS_DU_JOURNAL_DES_LEVERS } from '../../core/src/levers';
 import { JOURS_SEMAINE, jourSemaine } from '../../core/src/temps';
 import { etatSynchroAgenda } from './agenda';
-import { etatSynchroHevy, lireSeances } from './hevy';
+import { lireMesuresDesEngagements } from './coches';
+import { etatSynchroHevy } from './hevy';
 import { usagesDesEtiquettes } from './planifie';
 import { CLES_CALCUL, ecrireCalcul, lireCalcul } from './cache';
 import { CLES_CACHE, chargerContexte, lireCache } from './contexte';
@@ -437,7 +438,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     cumulsSessionsS(db, jeton.utilisateur, journee, maintenant, contexte.config),
     lireSommeil(db, jeton.utilisateur, versInstant(debutJourLocal(ajouterJours(journee.date, -nuitsALire(journee.date) - 1), journee.fuseau))),
     etatSynchro(db, jeton.utilisateur),
-    lireSeances(db, jeton.utilisateur, versInstant(debutJourLocal(ajouterJours(jourCivil, -JOURS_VERIFIES - 1), journee.fuseau))),
+    lireMesuresDesEngagements(db, jeton.utilisateur, versInstant(debutJourLocal(ajouterJours(jourCivil, -JOURS_VERIFIES - 1), journee.fuseau))),
     etatSynchroHevy(db, jeton.utilisateur),
     prevusFiges(db, jeton.utilisateur, ajouterJours(journee.date, -JOURS_DU_JOURNAL_DES_LEVERS - 1)),
     etatSynchroAgenda(db, jeton.utilisateur),

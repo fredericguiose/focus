@@ -241,12 +241,3 @@ export async function etatSynchroHevy(db: D1Database, utilisateur: string) {
   const e = (await lireCache<EtatSynchroHevy>(db, utilisateur, CLES_CACHE.synchroHevy))?.valeur;
   return e ? { derniere_synchro: e.reussie_le, erreur: e.erreur } : null;
 }
-
-/** Séances commencées depuis `depuis`, pour la vérification des engagements. */
-export async function lireSeances(db: D1Database, utilisateur: string, depuis: string) {
-  const { results } = await db
-    .prepare(`SELECT debut, fin FROM mesures WHERE utilisateur = ? AND type = 'seance' AND debut >= ? ORDER BY debut`)
-    .bind(utilisateur, depuis)
-    .all<{ debut: string; fin: string | null }>();
-  return results.map((l) => ({ type: 'seance' as const, debut: l.debut, fin: l.fin }));
-}

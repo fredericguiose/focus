@@ -18,7 +18,7 @@ describe('POST /v1/actualiser', () => {
     async recupererFaits(): Promise<ResultatFaits> {
       appels++;
       if (panne) throw new Error('Todoist indisponible');
-      return { idUtilisateur: '1001', taches, reports: [], suiviDeadlines: {} };
+      return { idUtilisateur: '1001', taches, coches: [], reports: [], suiviDeadlines: {} };
     },
     async etiquettesExistantes() {
       return ['planning', 'recap'];

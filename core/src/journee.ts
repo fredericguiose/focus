@@ -173,8 +173,14 @@ export function engagementsDuJour(contexte: Contexte, date: DateLocale, auLever 
   return liste;
 }
 
-function nomEngagement(e: EngagementDuJour): string {
-  return e.origine === 'exception' ? e.id : e.id.charAt(0).toUpperCase() + e.id.slice(1);
+/**
+ * Un engagement ajouté par exception garde son libellé tel qu'il a été saisi, sauf s'il porte le nom
+ * d'un engagement de la configuration (séance déplacée à un autre jour) : c'est alors le même
+ * engagement, il porte le même nom.
+ */
+function nomEngagement(e: EngagementDuJour, config: Config): string {
+  const libre = e.origine === 'exception' && !Object.hasOwn(config.engagements, e.id);
+  return libre ? e.id : e.id.charAt(0).toUpperCase() + e.id.slice(1);
 }
 
 /** Engagements du jour D, exceptions appliquées, avec leurs heures en instants UTC. */
@@ -184,7 +190,7 @@ export function engagementsPrevus(contexte: Contexte, date: DateLocale): Engagem
     minutes === undefined ? null : ecrireInstant(instantLocal(date, minutes, routine.fuseau));
   return engagementsDuJour(contexte, date).map((e) => ({
     id: e.id,
-    nom: nomEngagement(e),
+    nom: nomEngagement(e, contexte.config),
     reveil: instant(e.reveilMin),
     heure: instant(e.heureMin),
     obligatoire: e.obligatoire,

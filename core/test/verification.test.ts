@@ -15,6 +15,34 @@ const retrait = (date: string): Exception => ({
   pendantNuit: false,
 });
 
+describe('engagement déplacé ou rajouté (12/12)', () => {
+  const exception = (demande: Exception['demande'], creeeLe: string): Exception => ({ id: `e_${creeeLe}`, demande, creeeLe, pendantNuit: false });
+  // Sport du mercredi 4 déplacé au jeudi 5 : retrait marqué « vers », ajout marqué « de ».
+  const deplacement = [
+    exception({ type: 'retire', date: '2026-11-04', engagement: 'sport', vers: '2026-11-05' }, '2026-11-03T10:00:00Z'),
+    exception({ type: 'ajoute', date: '2026-11-05', libelle: 'sport', heure: '06:00', preparationMin: 30, de: '2026-11-04' }, '2026-11-03T10:00:01Z'),
+  ];
+
+  it('déplacé : plus dû le jour d’origine (ni sauté, ni retiré), dû le jour d’arrivée', () => {
+    const ctx = contexte('2026-11-07T10:00:00Z', { exceptions: deplacement });
+    expect(verifierEngagements(ctx, [], '2026-11-04', '2026-11-05')).toEqual([{ date: '2026-11-05', engagement: 'sport', nom: 'Sport', statut: 'saute_non_declare' }]);
+    expect(verifierEngagements(ctx, [seance('2026-11-05T05:10:00Z')], '2026-11-04', '2026-11-05').map((e) => e.statut)).toEqual(['fait']);
+    // Fait le jour d'origine malgré le déplacement : la mesure compte ce jour-là.
+    expect(verifierEngagements(ctx, [seance('2026-11-04T05:10:00Z')], '2026-11-04', '2026-11-04').map((e) => e.statut)).toEqual(['fait']);
+  });
+
+  it('retiré puis rajouté le même jour : de nouveau dû, pas « sauté déclaré »', () => {
+    const exceptions = [retrait('2026-11-04'), exception({ type: 'ajoute', date: '2026-11-04', libelle: 'sport', heure: '06:00' }, '2026-11-02T10:00:00Z')];
+    expect(verifierEngagements(contexte('2026-11-07T10:00:00Z', { exceptions }), [], '2026-11-04', '2026-11-04').map((e) => e.statut)).toEqual(['saute_non_declare']);
+    expect(verifierEngagements(contexte(MERCREDI, { exceptions }), [], '2026-11-04', '2026-11-04').map((e) => e.statut)).toEqual(['a_faire']);
+  });
+
+  it('un engagement facultatif déplacé reste facultatif le jour d’arrivée', () => {
+    const exceptions = [exception({ type: 'ajoute', date: '2026-11-05', libelle: 'sport', obligatoire: false, de: '2026-11-04' }, '2026-11-03T10:00:00Z')];
+    expect(verifierEngagements(contexte('2026-11-07T10:00:00Z', { exceptions }), [], '2026-11-05', '2026-11-05').map((e) => e.statut)).toEqual(['facultatif_non_fait']);
+  });
+});
+
 describe('verifierEngagements', () => {
   it('ne juge que les engagements vérifiables prévus, jour par jour', () => {
     const r = verifierEngagements(contexte(MERCREDI), [seance('2026-11-02T05:10:00Z')], '2026-11-02', '2026-11-08');
@@ -61,5 +89,34 @@ describe('verifierEngagements', () => {
   it('sans champ verification, rien n\'est vérifié', () => {
     const config = lireConfig(remplacer(EXEMPLE, ', verification: { mesure: seance }', ''));
     expect(verifierEngagements({ ...contexte(MERCREDI), config }, [], '2026-11-02', '2026-11-08')).toEqual([]);
+  });
+
+  // 12/12 : engagement sans heure, fait par une tâche Todoist cochée qui porte une étiquette.
+  describe('engagement vérifié par une coche', () => {
+    const yaml = remplacer(
+      remplacer(EXEMPLE, 'mar: { engagements: [travail] }', 'mar: { engagements: [travail, revision] }'),
+      '\nengagements:\n',
+      '\nengagements:\n  revision: { verification: { mesure: coche, etiquette: maths } }\n',
+    );
+    const config = lireConfig(yaml);
+    const coche = (debut: string, etiquettes: string[]): Mesure => ({ type: 'coche', debut, fin: null, etiquettes });
+    // Mardi 3 nov. 2026.
+    const juger = (maintenant: string, mesures: Mesure[]) =>
+      verifierEngagements(contexte(maintenant, { config }), mesures, '2026-11-03', '2026-11-03').map((e) => [e.engagement, e.statut]);
+
+    it('fait si une tâche portant l\'étiquette est cochée ce jour local', () => {
+      expect(juger('2026-11-03T20:00:00Z', [coche('2026-11-03T16:00:00Z', ['maths'])])).toEqual([['revision', 'fait']]);
+    });
+
+    it('une autre étiquette, une séance ou une coche de la veille ne comptent pas', () => {
+      const mesures = [coche('2026-11-03T16:00:00Z', ['planning']), seance('2026-11-03T05:00:00Z'), coche('2026-11-02T16:00:00Z', ['maths'])];
+      expect(juger('2026-11-03T20:00:00Z', mesures)).toEqual([['revision', 'a_faire']]);
+      expect(juger('2026-11-04T08:00:00Z', mesures)).toEqual([['revision', 'saute_non_declare']]);
+    });
+
+    it('la config refuse une coche sans étiquette, et une étiquette sans coche', () => {
+      expect(() => lireConfig(remplacer(yaml, '{ mesure: coche, etiquette: maths }', '{ mesure: coche }'))).toThrow(/etiquette va avec mesure: coche/);
+      expect(() => lireConfig(remplacer(yaml, '{ mesure: coche, etiquette: maths }', '{ mesure: seance, etiquette: maths }'))).toThrow(/etiquette va avec mesure: coche/);
+    });
   });
 });

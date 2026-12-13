@@ -34,7 +34,7 @@ describe('intégration : vrai moteur + exemple.yaml', () => {
       tache({ id: 'r', echeance: '2026-11-07', priorite: 'p3' }),
     ];
     const todoist: ClientTodoist = {
-      recupererFaits: async () => ({ idUtilisateur: '1', taches, reports: [], suiviDeadlines: {} }),
+      recupererFaits: async () => ({ idUtilisateur: '1', taches, coches: [], reports: [], suiviDeadlines: {} }),
       etiquettesExistantes: async () => ['planning', 'recap'],
     };
     const w = creerWorker({ moteur, maintenant: horloge.maintenant, todoist: () => todoist });

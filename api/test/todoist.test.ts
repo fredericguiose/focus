@@ -179,6 +179,26 @@ describe('adaptateur Todoist v1', () => {
     ]);
   });
 
+  it('coches avec étiquettes (12/12) : celles de l\'événement, à défaut celles de la tâche connue', async () => {
+    const coche = (id: string, le: string, extra: Record<string, unknown>, initiateur: string | null = MOI): EvenementTodoist => ({
+      object_type: 'item', object_id: id, event_type: 'completed', event_date: le, parent_item_id: null, initiator_id: initiateur, extra_data: extra,
+    });
+    const { client } = fauxTodoist({
+      actives: [[brute({ id: '1', labels: ['planning'] })]],
+      evenements: [
+        coche('m', '2026-11-03T16:00:00.000000Z', { labels: ['maths'] }),
+        coche('1', '2026-11-03T09:00:00Z', {}),
+        coche('x', '2026-11-03T09:10:00Z', { labels: ['maths'] }, AUTRE),
+      ],
+      parIds: [brute({ id: 'm', labels: ['autre'] })],
+    });
+    const faits = await client.recupererFaits({ ...PARAMS, idUtilisateur: MOI });
+    expect(faits.coches).toEqual([
+      { tacheId: '1', le: '2026-11-03T09:00:00Z', etiquettes: ['planning'] },
+      { tacheId: 'm', le: '2026-11-03T16:00:00Z', etiquettes: ['maths'] },
+    ]);
+  });
+
   it('récurrente cochée (02/12) : occurrence gardée dans cocheeLe, passage à la suivante pas compté en report', async () => {
     const coche = (id: string, le: string, initiateur: string | null = MOI): EvenementTodoist => ({
       object_type: 'item', object_id: id, event_type: 'completed', event_date: le, parent_item_id: null, initiator_id: initiateur, extra_data: { content: `Tâche ${id}` },

@@ -95,7 +95,7 @@ describe('tâche planifiée : une seule source lourde par invocation, à sa cade
   const todoist = (): ClientTodoist => ({
     async recupererFaits() {
       appels.push('todoist');
-      return { idUtilisateur: '1', taches: [tache({ id: '1' }) as Tache], reports: [], suiviDeadlines: {} };
+      return { idUtilisateur: '1', taches: [tache({ id: '1' }) as Tache], coches: [], reports: [], suiviDeadlines: {} };
     },
     async etiquettesExistantes() {
       return ['planning', 'recap'];

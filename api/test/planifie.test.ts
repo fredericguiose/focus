@@ -12,7 +12,7 @@ function fauxClient(taches: () => Tache[], etiquettes = ['planning', 'recap']) {
     async recupererFaits(): Promise<ResultatFaits> {
       appels.faits++;
       if (panne) throw new Error('Todoist indisponible');
-      return { idUtilisateur: '1001', taches: taches(), reports: [], suiviDeadlines: {} };
+      return { idUtilisateur: '1001', taches: taches(), coches: [], reports: [], suiviDeadlines: {} };
     },
     async etiquettesExistantes() {
       appels.etiquettes++;

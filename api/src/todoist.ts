@@ -46,9 +46,18 @@ export interface ParametresFaits {
   idUtilisateur?: string;
 }
 
+/** Une tâche cochée (occurrence d'une récurrente comprise), avec ses étiquettes au moment de la coche. */
+export interface Coche {
+  tacheId: string;
+  le: Instant;
+  etiquettes: string[];
+}
+
 export interface ResultatFaits {
   idUtilisateur: string;
   taches: Tache[];
+  /** Toutes les coches du journal lu (JOURS_HISTORIQUE jours), pour la vérification des engagements (12/12). */
+  coches: Coche[];
   reports: Report[];
   suiviDeadlines: Record<string, SuiviDeadline>;
 }
@@ -175,6 +184,23 @@ export function cocheesParTache(evenements: EvenementTodoist[], moi: string): Ma
     cochees.set(id, [...(cochees.get(id) ?? []), instantTodoist(e.event_date)].sort());
   }
   return cochees;
+}
+
+/**
+ * Coches du journal avec leurs étiquettes : celles notées par Todoist dans l'événement, à défaut
+ * celles de la tâche telle qu'on la connaît. Sert à vérifier les engagements « tâche cochée ».
+ */
+export function cochesAvecEtiquettes(evenements: EvenementTodoist[], moi: string, etiquettesConnues: (id: string) => string[] | undefined): Coche[] {
+  const coches: Coche[] = [];
+  for (const e of evenements) {
+    if (e.object_type !== 'item' || e.event_type !== 'completed') continue;
+    if (e.initiator_id !== null && String(e.initiator_id) !== moi) continue;
+    const id = String(e.object_id);
+    const notees = e.extra_data?.labels;
+    const etiquettes = Array.isArray(notees) ? notees.filter((x): x is string => typeof x === 'string') : (etiquettesConnues(id) ?? []);
+    coches.push({ tacheId: id, le: instantTodoist(e.event_date), etiquettes });
+  }
+  return coches.sort((a, b) => (a.le < b.le ? -1 : a.le > b.le ? 1 : 0));
 }
 
 /** Une récurrente cochée passe à l'échéance suivante : ce changement de date n'est pas un report. */
@@ -361,7 +387,8 @@ export function creerClientTodoist({ jeton, fetch: f = (u, i) => fetch(u, i), ba
           ),
         });
       }
-      return { idUtilisateur: moi, taches, reports, suiviDeadlines };
+      const coches = cochesAvecEtiquettes(evenements, moi, (id) => connues.get(id)?.labels ?? undefined);
+      return { idUtilisateur: moi, taches, coches, reports, suiviDeadlines };
     },
 
     async etiquettesExistantes() {

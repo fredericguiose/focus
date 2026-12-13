@@ -4,8 +4,10 @@
 // le plan gratuit de Workers donne 10 ms de CPU et 50 sous-requêtes (D1 compris) par invocation.
 import type { Condition, Config, Contexte } from '../../core/src/types';
 import { cadencesDeSynchro } from '../../core/src/config';
+import { etiquettesVerifiees } from '../../core/src/verification';
 import { type ConnexionGoogle, type EtatAgenda, reglagesGooglePour, retardAgenda, synchroniserAgenda } from './agenda';
 import { instructionsInvalider, invaliderCache } from './cache';
+import { enregistrerCoches } from './coches';
 import { CLES_CACHE, type ContexteCharge, chargerContexte, ecrireCache, lireCache, lireCaches } from './contexte';
 import type { Dependances, Liaisons } from './env';
 import { cloturerEchues } from './sessions';
@@ -167,9 +169,10 @@ export async function rafraichirTodoist(
     ecrireCache(db, utilisateur, CLES_CACHE.suiviDeadlines, faits.suiviDeadlines, maintenant),
     ecrireCache(db, utilisateur, CLES_CACHE.idUtilisateurTodoist, faits.idUtilisateur, maintenant),
   ]);
+  const cochesEcrites = await enregistrerCoches(db, utilisateur, faits.coches, etiquettesVerifiees(config), maintenant);
   charge.contexte.faits.taches = faits.taches;
   charge.contexte.faits.reports = faits.reports;
-  if (ecrits[0] || ecrits[1]) {
+  if (ecrits[0] || ecrits[1] || cochesEcrites) {
     charge.contexte.faits.recupereLe = versInstant(maintenant);
     await invaliderCache(db, utilisateur);
   }
