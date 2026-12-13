@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { GroupeApps } from '@/api/contrat';
 import { creerApiSimulee } from '@/api/simule';
-import { resumeDesApps } from '@/composants/sessions/Historique';
+import { parTache, resumeDesApps } from '@/composants/sessions/Historique';
 import { EcranSessions } from '@/ecrans/Sessions';
 import { avancer, rendreAvecFocus, vider } from '@/test/rendu';
 
@@ -209,7 +209,7 @@ describe('soirée libre', () => {
 });
 
 describe('historique des sessions (12/12)', () => {
-  it('par jour, avec la raison donnée à l’ouverture ; la session en cours y figure ; le mois sur demande', async () => {
+  it('par jour et par tâche, le temps d’abord ; le détail d’une tâche au clic ; 30 jours sur demande', async () => {
     vi.setSystemTime(new Date('2026-11-03T14:00:00Z'));
     const api = creerApiSimulee({ fuseau: 'Europe/Paris', phase: 'soiree' });
     const lire = vi.spyOn(api, 'historiqueSessions');
@@ -217,18 +217,37 @@ describe('historique des sessions (12/12)', () => {
     await vider(); // l'historique se lit après le premier affichage
     // La question de la session en cours s'ouvre d'elle-même et masque la page aux lecteurs d'écran : `hidden`.
     const hier = screen.getByRole('region', { name: 'Hier', hidden: true });
-    expect(hier.textContent).toContain('Exercices de probabilités');
-    expect(hier.textContent).toContain('« Vérifier ma démarche sur les exercices 3 et 5. »');
-    expect(hier.textContent).toContain('16:10 → 16:52 · 42 min');
-    expect(within(hier).getByText('sans réponse à la question')).toBeTruthy();
     expect(within(hier).getByText('1 h 01')).toBeTruthy();
+    // Une session par tâche : la raison se lit sans clic ; l'heure de fin et les apps sont dans le détail.
+    const tache = within(hier).getByRole('button', { name: /Exercices de probabilités/, hidden: true });
+    expect(tache.textContent).toContain('42 min');
+    expect(tache.textContent).toContain('16:10 → 16:52');
+    expect(tache.textContent).toContain('« Vérifier ma démarche sur les exercices 3 et 5. »');
+    expect(within(hier).queryByText(/sans réponse à la question/)).toBeNull();
+    fireEvent.click(within(hier).getByRole('button', { name: /exposé d'histoire/, hidden: true }));
+    expect(within(hier).getByText(/sans réponse à la question/)).toBeTruthy();
+    expect(within(hier).getByText('YouTube')).toBeTruthy();
     expect(lire).toHaveBeenLastCalledWith(7);
     // La session en cours figure dans la journée d'aujourd'hui.
     expect(screen.getByRole('region', { name: "Aujourd'hui", hidden: true }).textContent).toContain('en cours');
-    fireEvent.click(screen.getByRole('button', { name: 'Voir les 30 derniers jours', hidden: true }));
+    // Une journée se replie sur son total.
+    fireEvent.click(within(hier).getByRole('button', { name: /Hier/, hidden: true }));
+    expect(within(hier).queryByRole('button', { name: /Exercices de probabilités/, hidden: true })).toBeNull();
+    expect(within(hier).getByText('1 h 01')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: '30 jours', hidden: true }));
     await vider();
     expect(lire).toHaveBeenLastCalledWith(30);
-    expect(screen.queryByRole('button', { name: 'Voir les 30 derniers jours', hidden: true })).toBeNull();
+  });
+
+  it('les sessions d’une même tâche s’additionnent ; les tâches vont de la plus longue à la plus courte', () => {
+    const s = (id: string, tache: string | null, debut: string, duree: number) =>
+      ({ id, type: tache ? 'travail' : 'recherche_rapide', tache: tache ? { id: tache, nom: tache } : null, appareil: 'pc', apps: [], ouverte_le: `2026-11-02T${debut}:00Z`, fermee_le: `2026-11-02T${debut}:30Z`, motif_fin: 'fermee' as const, raison: null, duree_min: duree });
+    const groupes = parTache([s('c', 'cley', '13:06', 26), s('m', 'maths', '10:08', 104), s('a', 'cley', '12:17', 26), s('r1', null, '09:00', 5), s('r2', null, '15:00', 3)]);
+    expect(groupes.map((g) => [g.nom, g.total_min, g.sessions.map((x) => x.id)])).toEqual([
+      ['maths', 104, ['m']],
+      ['cley', 52, ['a', 'c']],
+      ['Recherche rapide', 8, ['r1', 'r2']],
+    ]);
   });
 
   it('une session qui a ouvert des groupes entiers : trois apps nommées, le reste compté', () => {
@@ -259,13 +278,13 @@ describe('recherche rapide (12/12)', () => {
 
   it('sans la clé de configuration : pas de bouton', async () => {
     await preparer(false);
-    expect(screen.queryByRole('button', { name: /Recherche rapide/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Recherche rapide[^→]*$/ })).toBeNull();
   });
 
   it('sans tâche, sur un PC : des apps, une raison, et un compte à rebours jusqu’à « J’ai fini »', async () => {
     const { ouvrir, fermer } = await preparer();
-    expect(bouton(/Recherche rapide/).textContent).toContain('20 min');
-    fireEvent.click(bouton(/Recherche rapide/));
+    expect(bouton(/^Recherche rapide[^→]*$/).textContent).toContain('20 min');
+    fireEvent.click(bouton(/^Recherche rapide[^→]*$/));
     await vider();
     const fenetre = screen.getByRole('dialog');
     expect(within(fenetre).getByText(/il reste 20 min sur 20 min/)).toBeTruthy();
@@ -287,7 +306,7 @@ describe('recherche rapide (12/12)', () => {
     expect(screen.getByText('Recherche rapide', { selector: '[data-slot="card-title"]' })).toBeTruthy();
     expect(screen.getByTestId('reste-recherche').textContent).toMatch(/^(19 min \d\d s|20 min 00 s)/);
     // Une seule à la fois : le bouton d'ouverture se grise.
-    expect(bouton(/Recherche rapide/).disabled).toBe(true);
+    expect(bouton(/^Recherche rapide[^→]*$/).disabled).toBe(true);
     await avancer(5 * 60_000);
     expect(screen.getByTestId('reste-recherche').textContent).toMatch(/^1[45] min/);
     fireEvent.click(bouton("J'ai fini"));
@@ -295,7 +314,7 @@ describe('recherche rapide (12/12)', () => {
     expect(fermer).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('reste-recherche')).toBeNull();
     // Le reste du quota est gardé pour plus tard.
-    expect(bouton(/Recherche rapide/).textContent).toMatch(/1[45] min/);
-    expect(bouton(/Recherche rapide/).disabled).toBe(false);
+    expect(bouton(/^Recherche rapide[^→]*$/).textContent).toMatch(/1[45] min/);
+    expect(bouton(/^Recherche rapide[^→]*$/).disabled).toBe(false);
   });
 });
