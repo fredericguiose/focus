@@ -473,7 +473,10 @@ export function prixException(contexte: Contexte, demande: DemandeException, fri
   const premiere = ciblees[0]!;
   // 02/12 : verrou posé = plus de réouverture. 12/12 : sauf si `sommeil.nuit.apres_verrou` le
   // prévoit : le coucher recule alors par petits pas, chacun payé d'une friction plus forte.
-  const apresVerrou = demande.type === 'coucher' && t >= lireInstant(premiere.avant.coucherApplique);
+  // Une soirée rouverte par un premier report d'après le verrou reste sous ces règles jusqu'au lever.
+  const apresVerrou =
+    demande.type === 'coucher' &&
+    (t >= lireInstant(premiere.avant.coucherApplique) || (regles?.apresVerrou !== undefined && verrouDejaPose(contexte, premiere.nuit)));
   const regle = apresVerrou ? regles?.apresVerrou : undefined;
   if (apresVerrou) {
     const { fuseau } = premiere.avant;
@@ -505,6 +508,21 @@ export function prixException(contexte: Contexte, demande: DemandeException, fri
   // jamais une (04/11 : une raison suffit).
   const decision = ouverte(premiere) && demande.type !== 'decale' && demande.type !== 'retire';
   return accepte('raison', decision ? premiere.nuit : undefined);
+}
+
+/**
+ * 12/12 : le verrou de cette nuit a-t-il déjà été posé une fois ? Vrai si une exception de coucher
+ * de la nuit a été créée alors que la nuit avait commencé (coucher reculé après le verrou, coucher
+ * levé après le verrou). La soirée ainsi rouverte reste sous les règles d'après le verrou : sinon
+ * un premier petit pas, payé cher, ouvrirait la porte à des reports ordinaires.
+ */
+export function verrouDejaPose(contexte: Contexte, nuit: DateLocale): boolean {
+  const triees = exceptionsTriees(contexte.exceptions);
+  return triees.some((e, i) => {
+    const d = e.demande;
+    if ((d.type !== 'coucher' && d.type !== 'sous_plancher') || d.nuit !== nuit) return false;
+    return lireInstant(e.creeeLe) >= coucherApplique({ ...contexte, exceptions: triees.slice(0, i) }, nuit);
+  });
 }
 
 /**

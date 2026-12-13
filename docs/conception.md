@@ -404,7 +404,10 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   l'heure demandée et le sommeil qui reste, donc jamais deux fois la même ; elle se compare sans
   casse, accents, ponctuation ni espaces (`memePhrase`). Le prix porte aussi `raisonMin` et
   `coucherAuPlusTard` (maintenant + `pas_max`). Le report accepté est une décision de nuit ; le
-  planning repasse au mode du soir jusqu'au nouveau coucher.
+  planning repasse au mode du soir jusqu'au nouveau coucher. La soirée ainsi rouverte reste sous ces
+  règles jusqu'au lever (`verrouDejaPose` : une exception de coucher de la nuit a été créée alors
+  que la nuit avait commencé) : sans cela, un premier petit pas ouvrirait la porte aux reports
+  ordinaires. Le statut le dit (`decaler_coucher.mode = verrou` pendant cette soirée).
   **Sous le plafond de sommeil** (12/12 : « proposer de retirer les engagements du lendemain qui
   peuvent l'être ») : le refus d'un `coucher` de la nuit en cours porte `retirables` (un engagement
   du lendemain, le lever qu'on obtient sans lui, le sommeil gagné, raison exigée ou non ; seulement

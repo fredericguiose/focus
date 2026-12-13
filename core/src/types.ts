@@ -661,6 +661,8 @@ export interface Moteur {
   prixException(contexte: Contexte, demande: DemandeException, friction?: FrictionFournie): PrixException;
   /** Couchers repoussés (exceptions `coucher` qui reculent le coucher) des nuits de `du` à `au` incluses (02/12). */
   reportsDuCoucher(contexte: Contexte, du: DateLocale, au: DateLocale): ReportDuCoucher[];
+  /** 12/12 : le verrou de cette nuit a déjà été posé une fois (un coucher a été reculé ou levé après lui). */
+  verrouDejaPose(contexte: Contexte, nuit: DateLocale): boolean;
   /** Détail de l'ouverture au prorata de la journée (vide si la config n'a pas de prorata, 02/12). */
   detailOuverture(contexte: Contexte, journee: Journee): DetailProrata[];
   /** Engagements vérifiables prévus de `du` à `au` (dates incluses) et leur statut (§3.8). `suivi` : l'état des sources, pour ne pas juger ce qu'elles n'ont pas pu mesurer. */

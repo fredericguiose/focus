@@ -112,7 +112,7 @@ export function CarteCetteNuit({ statut, maintenant }: { statut: ReponseStatut; 
                   {decaler.mode === 'verrou' ? 'Reculer le coucher' : "Changer l'heure du coucher"}
                   {decaler.mode === 'decision_de_nuit' || decaler.mode === 'verrou' ? (
                     <Badge variant="outline" className="text-avertissement border-avertissement/40">
-                      <ShieldAlert /> {decaler.mode === 'verrou' ? 'verrou posé' : 'décision de nuit'}
+                      <ShieldAlert /> {decaler.mode === 'verrou' ? 'après le verrou' : 'décision de nuit'}
                     </Badge>
                   ) : null}
                 </Button>

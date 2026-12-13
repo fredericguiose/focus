@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { lireConfig, validerConfig } from '../src/config';
 import { etat } from '../src/etat';
-import { debutDePhrase, memePhrase, prixException, reportsDuCoucher } from '../src/exceptions';
+import { debutDePhrase, memePhrase, prixException, reportsDuCoucher, verrouDejaPose } from '../src/exceptions';
 import { sortie } from '../src/explication';
 import { journee, journeeCourante } from '../src/journee';
 import { planifier } from '../src/planning';
@@ -95,9 +95,22 @@ describe('nuit — reculer le coucher après le verrou', () => {
     const c = contexte('2026-11-03T21:05:00Z', { exceptions: [premier], faits: UNE_FAITE });
     const p = prixException(c, coucher('22:30'), { raison: RAISON, phrase: 'Je repousse mon coucher à 22:30 et je dormirai 7h00 au lieu de 8h00.' });
     expect(p).toMatchObject({ admissible: true, friction: 'verrou', nuitDecision: NUIT, coucherAvant: '2026-11-03T21:00:00Z', coucherApres: '2026-11-03T21:30:00Z' });
-    // Entre les deux (21:50, avant le nouveau coucher), la soirée est rouverte : la règle d'avant le verrou.
-    const entre = prixException(contexte('2026-11-03T20:50:00Z', { exceptions: [premier], faits: UNE_FAITE }), coucher('23:00'), { raison: 'x'.repeat(50) });
-    expect(entre).toMatchObject({ admissible: true, friction: 'raison' });
+    // Entre les deux (21:50, avant le nouveau coucher), la soirée est rouverte, mais le verrou de
+    // cette nuit a déjà été posé : mêmes règles qu'après lui (sinon le premier petit pas ouvrirait
+    // la porte aux reports ordinaires). Le pas se compte toujours depuis maintenant.
+    const rouverte = contexte('2026-11-03T20:50:00Z', { exceptions: [premier], faits: UNE_FAITE });
+    expect(verrouDejaPose(rouverte, NUIT)).toBe(true);
+    expect(prixException(rouverte, coucher('23:00'), { raison: 'x'.repeat(50) }).motifRefus).toBe('après le verrou, le coucher recule de 0h30 au plus à la fois : 22:20 au plus tard');
+    const entre = prixException(rouverte, coucher('22:20'), { raison: 'x'.repeat(50) });
+    expect(entre).toMatchObject({ admissible: false, friction: 'verrou', frictionManquante: true, motifRefus: "raison d'au moins 100 caractères exigée (50 fournis)" });
+    expect(prixException(rouverte, coucher('22:20'), { raison: RAISON, phrase: entre.phraseAttendue })).toMatchObject({ admissible: true, friction: 'verrou' });
+    // Un coucher repoussé AVANT le verrou (soirée ordinaire) ne compte pas : le verrou n'a pas été posé.
+    const avantVerrou: Exception = { ...exception(coucher('22:00'), '2026-11-03T19:00:00Z', true), nuitDecision: NUIT };
+    const soiree = contexte('2026-11-03T19:30:00Z', { exceptions: [avantVerrou], faits: UNE_FAITE });
+    expect(verrouDejaPose(soiree, NUIT)).toBe(false);
+    expect(prixException(soiree, coucher('23:00'), { raison: 'x'.repeat(50) })).toMatchObject({ admissible: true, friction: 'raison' });
+    // Sans la clé de configuration, rien n'est même regardé.
+    expect(prixException(contexteExemple('2026-11-03T19:30:00Z', { exceptions: [avantVerrou], faits: UNE_FAITE }), coucher('23:00'), { raison: 'x'.repeat(50) }).friction).toBe('raison');
   });
 
   it('se coucher plus tôt reste libre après le verrou', () => {

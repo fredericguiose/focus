@@ -4,7 +4,7 @@ import type { Config, Moteur } from './types';
 import { validerConfig } from './config';
 import { etat } from './etat';
 import { expliquer, sortie } from './explication';
-import { prixException, reportsDuCoucher } from './exceptions';
+import { prixException, reportsDuCoucher, verrouDejaPose } from './exceptions';
 import { detailOuverture, engagementsPrevus, journee, journeeCourante, sommeilDuJour } from './journee';
 import { journalDesCouchers, journalDesLevers } from './levers';
 import { planifier } from './planning';
@@ -29,6 +29,7 @@ export const moteur: Moteur = {
   sortie,
   prixException,
   reportsDuCoucher,
+  verrouDejaPose,
   detailOuverture,
   verifierEngagements,
   journalDesLevers,

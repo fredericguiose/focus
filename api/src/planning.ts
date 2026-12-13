@@ -243,7 +243,7 @@ function effetsSansCoucher(config: Config, j: Journee) {
   };
 }
 
-export function actionsPossibles(j: Journee, phase: Phase, config?: Config) {
+export function actionsPossibles(j: Journee, phase: Phase, config?: Config, verrouDejaPose = false) {
   const nuit: ConfigNuit | undefined = config?.sommeil.nuit;
   const coucher = heureLocale(new Date(j.coucherApplique), j.fuseau);
   const ouverture = heureLocale(new Date(j.ouverture), j.fuseau);
@@ -251,6 +251,10 @@ export function actionsPossibles(j: Journee, phase: Phase, config?: Config) {
   // plus de réouverture. 12/12 : sauf si `sommeil.nuit.apres_verrou` le prévoit (mode `verrou`).
   const decaler = () => {
     if (phase === 'journee') return { mode: 'raison' as const, motif: null };
+    // Soirée rouverte par un report d'après le verrou : elle reste sous ses règles (petits pas, friction forte).
+    if (phase === 'soiree' && nuit?.apresVerrou && verrouDejaPose) {
+      return { mode: 'verrou' as const, motif: `soirée rouverte après le verrou : le coucher recule de ${nuit.apresVerrou.pasMaxMin} min au plus à la fois`, pas_max_min: nuit.apresVerrou.pasMaxMin };
+    }
     if (phase === 'soiree') return { mode: 'decision_de_nuit' as const, motif: `soirée ouverte depuis ${ouverture}` };
     if (phase === 'sans_coucher') return { mode: 'indisponible' as const, motif: 'plus de coucher cette nuit : « Je vais dormir » y met fin' };
     if (nuit?.apresVerrou) {
@@ -502,7 +506,13 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     config_version: version,
     journee: vueJournee(journee),
     phase,
-    actions: actionsPossibles(journee, phase, contexte.config),
+    actions: actionsPossibles(
+      journee,
+      phase,
+      contexte.config,
+      // Lu seulement quand il peut changer la réponse : soirée, et reports d'après le verrou prévus.
+      phase === 'soiree' && contexte.config.sommeil.nuit?.apresVerrou !== undefined && deps.moteur.verrouDejaPose(contexte, journee.date),
+    ),
     reports_coucher_semaine: reportsCoucherSemaine(deps.moteur, contexte, journee.date),
     arrets_semaine: arrets,
     soiree: vueSoiree(deps.moteur, contexte, journee),

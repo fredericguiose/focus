@@ -80,6 +80,12 @@ describe('nuit du 12/12 (sommeil.nuit)', () => {
     expect(s.phase).toBe('soiree');
     expect(s.journee.coucher_applique).toBe('2026-11-03T21:00:00Z');
     expect(s.reports_coucher_semaine.nombre).toBe(1);
+    // La soirée est rouverte, mais le verrou de cette nuit a déjà été posé : mêmes règles jusqu'au lever.
+    expect(s.actions.decaler_coucher).toEqual({ mode: 'verrou', motif: 'soirée rouverte après le verrou : le coucher recule de 30 min au plus à la fois', pas_max_min: 30 });
+    horloge.regler('2026-11-03T20:50:00Z');
+    const suite = (await api.post('/v1/exceptions/prix', web, { type: 'coucher', nuit: NUIT, heure: '23:00', raison: RAISON })).corps.prix;
+    expect(suite).toMatchObject({ admissible: false, motif_refus: 'après le verrou, le coucher recule de 0h30 au plus à la fois : 22:20 au plus tard' });
+    horloge.regler(APRES_VERROU);
     const planning = (await api.get('/v1/planning', pc)).corps;
     expect(planning.segments[0]).toMatchObject({ mode: 'EVENING_FREE', fin: '2026-11-03T21:00:00Z' });
     expect(planning.segments[1]).toMatchObject({ mode: 'NIGHT_LOCK', debut: '2026-11-03T21:00:00Z' });

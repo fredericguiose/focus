@@ -140,7 +140,7 @@ export function ChangerCoucher({ ouverte, surChangement, surRenoncer }: { ouvert
       titre={verrou ? 'Reculer le coucher' : "Changer l'heure du coucher"}
       description={
         verrou
-          ? 'Le verrou est posé. Le coucher recule encore, un petit pas à la fois, et chaque pas se paie.'
+          ? 'Après le verrou, le coucher recule encore, un petit pas à la fois, et chaque pas se paie.'
           : action?.mode === 'decision_de_nuit'
             ? 'La soirée est ouverte : une raison à chaque report, autant de fois que nécessaire.'
             : 'Se coucher plus tôt est libre ; plus tard demande une raison.'

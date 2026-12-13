@@ -129,9 +129,10 @@ describe('page Sommeil — après le verrou (12/12)', () => {
       demande: { type: 'coucher', nuit: '2026-11-03', heure: '22:10' },
       friction: { raison: RAISON_100, phrase: 'je repousse mon coucher a 22:10 et je dormirai 7h20 au lieu de 8h00' },
     });
-    // La soirée est rouverte jusqu'à 22:10.
+    // La soirée est rouverte jusqu'à 22:10, sous les mêmes règles : le verrou de cette nuit a déjà été posé.
     expect(bouton(/Je vais dormir/)).not.toBeNull();
-    expect(bouton(/Changer l'heure du coucher/)?.textContent).toContain('décision de nuit');
+    expect(bouton(/Reculer le coucher/)?.textContent).toContain('après le verrou');
+    expect(screen.getByText(/Soirée rouverte après le verrou : le coucher recule de 30 min au plus à la fois/)).toBeTruthy();
   });
 
   it('le collage est refusé dans le champ de la phrase', async () => {

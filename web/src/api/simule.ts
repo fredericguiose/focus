@@ -438,6 +438,15 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     return coucher;
   }
 
+  /** Comme le moteur : le verrou de cette nuit a déjà été posé (un coucher reculé ou levé après lui). */
+  function verrouDejaPose(nuit: DateLocale): boolean {
+    return exceptions.some((e, i) => {
+      const d = e.demande;
+      if ((d.type !== 'coucher' && d.type !== 'sous_plancher') || d.nuit !== nuit) return false;
+      return Date.parse(e.creeeLe) >= coucherApplique(nuit, exceptions.slice(0, i));
+    });
+  }
+
   /** Comme le moteur : en mode sans coucher si la dernière exception de la nuit est `sous_plancher`. */
   function sousPlancherDepuis(nuit: DateLocale, liste: Exception[]): number | null {
     const derniere = liste.filter((e) => 'nuit' in e.demande && e.demande.nuit === nuit).at(-1);
@@ -512,6 +521,13 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
           ? { mode: 'verrou', motif: `verrou posé depuis ${heureLocale(coucher, fuseau)} : le coucher recule de ${regleNuit.pasMaxMin} min au plus à la fois`, pas_max_min: regleNuit.pasMaxMin }
           : { mode: 'indisponible', motif: `la nuit a commencé à ${heureLocale(coucher, fuseau)} : le verrou est posé, le coucher ne recule plus` },
         ...renoncer(),
+      };
+    }
+    if (regleNuit && verrouDejaPose(date)) {
+      return {
+        ...renoncer(),
+        je_vais_dormir: jeVaisDormir,
+        decaler_coucher: { mode: 'verrou', motif: `soirée rouverte après le verrou : le coucher recule de ${regleNuit.pasMaxMin} min au plus à la fois`, pas_max_min: regleNuit.pasMaxMin },
       };
     }
     return {
@@ -1145,7 +1161,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         resserre: false,
       };
     };
-    if (demande.type === 'coucher' && t >= coucherAvant) {
+    if (demande.type === 'coucher' && (t >= coucherAvant || (regleNuit !== null && verrouDejaPose(nuit)))) {
       const refus = (motifRefus: string, extras: Partial<PrixException> = {}): PrixException => ({ ...base, ...extras, admissible: false, motifRefus, friction: 'aucune', resserre: false });
       if (!regleNuit) return refus(`la nuit a commencé à ${heureLocale(coucherAvant, fuseau)} : le verrou est posé, le coucher ne recule plus`);
       // 12/12 : par petits pas, chacun payé d'une raison plus longue et d'une phrase recopiée.
