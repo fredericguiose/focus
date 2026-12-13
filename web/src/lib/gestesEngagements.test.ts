@@ -155,7 +155,6 @@ describe('gestes de la page Engagements', () => {
     expect(actionDuGeste(geste, saisie('', { libelle: 'Lecture', suivi: 'coche', etiquette: ' lecture ' }), CATALOGUE)).toMatchObject({
       demande: { verification: { mesure: 'coche', etiquette: 'lecture' } },
     });
-    expect(actionDuGeste(geste, saisie('18:00', { libelle: 'Escalade', suivi: 'seance' }), CATALOGUE)).toMatchObject({ demande: { verification: { mesure: 'seance' } } });
   });
 
   it('changer l’heure d’un engagement répété : ce jour-là seulement, ou ce jour et tous les suivants', () => {

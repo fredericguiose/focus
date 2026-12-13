@@ -17,8 +17,11 @@ export type Geste =
   /** Un engagement répété créé ici n'est plus dû à partir de ce jour ; les jours d'avant gardent leur histoire. */
   | { type: 'arreter'; date: DateLocale; engagement: EngagementAuCalendrier };
 
-/** Comment un engagement créé ici est suivi : pas du tout, par une tâche Todoist cochée, par une séance Hevy. */
-export type ChoixDeSuivi = 'aucun' | 'coche' | 'seance';
+/**
+ * Comment un engagement créé ici est suivi : pas du tout, ou par une tâche Todoist cochée. La séance
+ * Hevy ne se choisit plus ici (13/12 : « garde le que dans focus YAML ») : seule la salle s'en sert.
+ */
+export type ChoixDeSuivi = 'aucun' | 'coche';
 
 /** Ce que la fenêtre fait saisir. Hors création, seule l'heure sert. */
 export interface Saisie {
@@ -144,7 +147,7 @@ export function actionDuGeste(geste: Geste, saisie: Saisie, catalogue: Engagemen
           ...(estHeure(heure) ? { heure, preparationMin: saisie.preparationMin } : {}),
           ...(saisie.facultatif ? { obligatoire: false } : {}),
           ...(jours.length > 0 ? { repete: { jours, ...(saisie.jusqu ? { jusqu: saisie.jusqu } : {}) } } : {}),
-          ...(connu || saisie.suivi === 'aucun' ? {} : { verification: saisie.suivi === 'coche' ? { mesure: 'coche' as const, etiquette } : { mesure: 'seance' as const } }),
+          ...(connu || saisie.suivi === 'aucun' ? {} : { verification: { mesure: 'coche' as const, etiquette } }),
         },
       };
     }

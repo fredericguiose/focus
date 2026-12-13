@@ -158,6 +158,7 @@ export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof 
     },
     engagements: (mois) => requete<ReponseEngagements>('GET', `/v1/engagements${mois ? `?mois=${id(mois)}` : ''}`),
     historiqueSessions: (jours = 7) => requete<ReponseHistorique>('GET', `/v1/sessions/historique?jours=${jours}`),
+    etiquettesTodoist: () => requete<{ connecte: boolean; etiquettes: string[] }>('GET', '/v1/todoist/etiquettes'),
     groupesApps: () => requete<ReponseGroupes>('GET', '/v1/sessions/groupes'),
     enregistrerGroupesApps: (groupes) => requete<ReponseGroupes>('PUT', '/v1/sessions/groupes', { groupes }),
     choisirIcone: async (engagement, icone) => {

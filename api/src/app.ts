@@ -13,6 +13,7 @@ import type { Dependances, EnvApp } from './env';
 import { ErreurApi, repondreErreur, requeteInvalide } from './erreurs';
 import { enregistrerAccuse, enregistrerEvenements } from './evenements';
 import { apercuException, enregistrerException } from './exceptions';
+import { jetonTodoist } from './planifie';
 import { planningAppareil, raisonDuBlocage, statut, tachesEligibles } from './planning';
 import { ajouterApps, fermerSession, HISTORIQUE_JOURS_MAX, historiqueDesSessions, ouvrirSession, repondreQuestion } from './sessions';
 import { CHEMINS_PUBLICS, pagePublique } from './pages-publiques';
@@ -131,6 +132,15 @@ export function creerApp(deps: Dependances) {
   app.post('/v1/sessions', interfaceOuAppareil, async (c) =>
     c.json({ session: await ouvrirSession(deps, c.env.DB, c.get('jeton'), await lireCorps(c)) }, 201),
   );
+
+  // 13/12 : les étiquettes du compte Todoist, pour choisir celle qui suit un engagement au lieu de
+  // la taper de mémoire. Lu à la demande (ouverture du formulaire), jamais dans le statut.
+  app.get('/v1/todoist/etiquettes', interfaceOuAppareil, async (c) => {
+    const jeton = jetonTodoist(c.env, c.get('jeton').utilisateur);
+    if (jeton === null) return c.json({ connecte: false, etiquettes: [] });
+    const etiquettes = [...new Set(await deps.todoist(jeton).etiquettesExistantes())].sort((a, b) => a.localeCompare(b, 'fr'));
+    return c.json({ connecte: true, etiquettes });
+  });
 
   // 12/12 : groupes d'apps de l'utilisateur (ses raccourcis à l'ouverture d'une session).
   app.get('/v1/sessions/groupes', interfaceOuAppareil, async (c) => c.json(await groupesApps(c.env.DB, c.get('jeton'))));

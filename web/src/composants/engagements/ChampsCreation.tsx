@@ -1,4 +1,5 @@
 import { SmilePlus } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,11 +8,36 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { DateLocale, EngagementAuCatalogue, JourSemaine } from '@/api/contrat';
+import { useFocus } from '@/hooks/useFocus';
 import { PREPARATIONS_MIN, reveilDe } from '@/lib/engagement';
 import { type ChoixDeSuivi, engagementConnu, LIBELLE_MAX, premierJourDu, resumeDesJours, resumeDuSuivi, type Saisie } from '@/lib/gestesEngagements';
 import { formaterDateCourte } from '@/lib/temps';
 import { IconeEngagement } from './IconeEngagement';
 import { SelecteurIcone } from './SelecteurIcone';
+
+/**
+ * 13/12 : les étiquettes du compte Todoist, lues quand le suivi par tâche est choisi, pour en
+ * choisir une au lieu de la taper de mémoire. null : pas encore lues, ou Todoist injoignable (le
+ * champ reste alors une saisie libre).
+ */
+function useEtiquettesTodoist(actif: boolean): string[] | null {
+  const { api } = useFocus();
+  const [etiquettes, setEtiquettes] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!actif) return;
+    let perimee = false;
+    api.etiquettesTodoist().then(
+      (r) => {
+        if (!perimee && r.connecte) setEtiquettes(r.etiquettes);
+      },
+      () => undefined,
+    );
+    return () => {
+      perimee = true;
+    };
+  }, [api, actif]);
+  return etiquettes;
+}
 
 const JOURS: [JourSemaine, string, string][] = [
   ['lun', 'L', 'lundi'],
@@ -25,7 +51,6 @@ const JOURS: [JourSemaine, string, string][] = [
 const SUIVIS: [ChoixDeSuivi, string][] = [
   ['aucun', 'Aucun'],
   ['coche', 'Tâche Todoist'],
-  ['seance', 'Séance Hevy'],
 ];
 
 /**
@@ -52,6 +77,9 @@ export function ChampsCreation({
   const premier = repete && saisie.date ? premierJourDu(saisie.date, saisie.jours) : saisie.date;
   // Le nom d'un engagement de la configuration : c'est lui qu'on ajoute, avec sa preuve à lui.
   const connu = engagementConnu(saisie.libelle, catalogue);
+  const etiquettes = useEtiquettesTodoist(saisie.suivi === 'coche' && !connu);
+  const saisieEtiquette = saisie.etiquette.trim();
+  const inconnue = etiquettes && saisieEtiquette && !etiquettes.includes(saisieEtiquette) ? saisieEtiquette : null;
   return (
     <>
       <div className="grid gap-2">
@@ -151,7 +179,7 @@ export function ChampsCreation({
       <div className="grid gap-2">
         <div className="flex items-baseline justify-between gap-3">
           <Label id="geste-suivi">Suivi</Label>
-          {connu ? null : <span className="text-muted-foreground text-xs">{saisie.suivi === 'aucun' ? 'Il ne sera pas mesuré' : saisie.suivi === 'seance' ? 'Fait quand une séance est enregistrée' : 'Fait quand la tâche est cochée'}</span>}
+          {connu ? null : <span className="text-muted-foreground text-xs">{saisie.suivi === 'aucun' ? 'Il ne sera pas mesuré' : 'Fait quand la tâche est cochée'}</span>}
         </div>
         {connu ? (
           <p className="text-muted-foreground text-sm">
@@ -166,7 +194,7 @@ export function ChampsCreation({
               value={saisie.suivi}
               onValueChange={(v) => (v ? modifier({ suivi: v as ChoixDeSuivi }) : undefined)}
               disabled={desactive}
-              className="grid w-full grid-cols-3"
+              className="grid w-full grid-cols-2"
             >
               {SUIVIS.map(([valeur, libelle]) => (
                 <ToggleGroupItem key={valeur} value={valeur} className="text-xs sm:text-sm">
@@ -182,8 +210,23 @@ export function ChampsCreation({
                 placeholder="Étiquette Todoist de la tâche, ex. lecture"
                 maxLength={100}
                 autoComplete="off"
+                list="etiquettes-todoist"
                 disabled={desactive}
               />
+            ) : null}
+            {saisie.suivi === 'coche' && etiquettes ? (
+              <>
+                <datalist id="etiquettes-todoist">
+                  {etiquettes.map((e) => (
+                    <option key={e} value={e} />
+                  ))}
+                </datalist>
+                {inconnue ? (
+                  <p className="text-avertissement text-xs" data-testid="etiquette-inconnue">
+                    Aucune étiquette « {inconnue} » dans Todoist : elle existera dès qu'une tâche la portera.
+                  </p>
+                ) : null}
+              </>
             ) : null}
           </>
         )}
