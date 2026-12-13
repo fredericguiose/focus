@@ -30,7 +30,7 @@ export function Pastille({
       title={libelle}
       {...props}
     >
-      <IconeEngagement nom={icone} className="size-3 shrink-0" strokeWidth={2.25} />
+      <IconeEngagement nom={icone} className="size-3.5 shrink-0" strokeWidth={2} />
       <span className={cn('min-w-0 flex-1 truncate', barre && 'decoration-muted-foreground/60 line-through')}>{nom}</span>
       {/* Pastille étroite (petite fenêtre, tablette) : le nom d’abord, l’heure reste dans la fiche. */}
       {heure ? <span className="hidden shrink-0 font-normal tabular-nums opacity-75 @[6.5rem]:inline">{heure}</span> : null}

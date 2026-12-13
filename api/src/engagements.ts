@@ -30,6 +30,8 @@ export interface EngagementAuCalendrier {
   etat: EtatEngagement;
   /** Arrivé ce jour-là par un déplacement : son jour d'origine. */
   deplace_de: DateLocale | null;
+  /** Retiré ce jour-là (13/12) : la raison donnée au retrait, en ses mots ; null sans raison (facultatif) ou s'il n'est pas retiré. */
+  raison_retrait: string | null;
   /** Engagement répété créé hors de la configuration (12/12) : sa règle. Lui seul s'arrête depuis la page. */
   repete: { depuis: DateLocale; jours: JourSemaine[]; jusqu: DateLocale | null } | null;
   /** Sa preuve (12/12) : `coche` avec l'étiquette Todoist, ou la mesure d'un connecteur ; null s'il n'est pas suivi. */
@@ -95,6 +97,7 @@ export async function moisDesEngagements(deps: Dependances, db: D1Database, jeto
         verifiable: suivi !== null,
         etat: verifies.get(`${date}|${e.id}`) ?? (passe ? 'passe' : 'prevu'),
         deplace_de: arrivees.get(e.id) ?? null,
+        raison_retrait: null,
         repete: e.repete ? { depuis: e.repete.depuis, jours: e.repete.jours, jusqu: e.repete.jusqu ?? null } : null,
         suivi,
         icone: icones[e.id] ?? null,
@@ -117,6 +120,8 @@ export async function moisDesEngagements(deps: Dependances, db: D1Database, jeto
         verifiable: suivi !== null,
         etat: statut ?? 'retire',
         deplace_de: null,
+        // Le dernier retrait de cet engagement ce jour-là fait foi, comme pour l'état.
+        raison_retrait: exceptions.findLast((x) => x.demande.type === 'retire' && x.demande.date === date && x.demande.engagement === id)?.raison ?? null,
         repete: regle?.repete ? { depuis: regle.date, jours: regle.repete.jours, jusqu: regle.repete.jusqu ?? null } : null,
         suivi,
         icone: icones[id] ?? null,

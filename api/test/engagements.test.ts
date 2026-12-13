@@ -82,6 +82,8 @@ describe('GET /v1/engagements (mois, page Engagements)', () => {
     expect((await api.post('/v1/exceptions', web, { type: 'ajoute', date: '2026-11-07', libelle: 'sport', heure: '09:00', raison: RAISON })).statut).toBe(201);
     const r = await api.get('/v1/engagements?mois=2026-11', web);
     expect(etats(jour(r.corps, '2026-11-04'))).toEqual({ travail: 'prevu', sport: 'saute_declare' });
+    // 13/12 : la fiche du jour dit pourquoi il a été retiré.
+    expect(jour(r.corps, '2026-11-04').engagements).toMatchObject([{ id: 'travail', raison_retrait: null }, { id: 'sport', raison_retrait: RAISON }]);
     expect(jour(r.corps, '2026-11-07').engagements).toMatchObject([{ id: 'sport', origine: 'exception', etat: 'a_faire', heure: '2026-11-07T08:00:00Z' }]);
     // Redéplacé de samedi à dimanche : samedi ne garde aucune trace.
     expect((await api.post('/v1/exceptions', web, { type: 'retire', date: '2026-11-07', engagement: 'sport', raison: RAISON })).statut).toBe(201);

@@ -114,6 +114,7 @@ export function FicheEngagement({
             {engagement.heure ? ` · ${formaterHeure(engagement.heure, fuseau)}` : ''}
             {engagement.obligatoire ? '' : ' · facultatif'}
           </span>
+          {engagement.raison_retrait ? <span className="text-sm text-pretty">« {engagement.raison_retrait} »</span> : null}
           {engagement.deplace_de ? <span className="text-muted-foreground text-sm">Déplacé depuis {formaterDate(engagement.deplace_de)}</span> : null}
           {jours && jours.length > 0 ? (
             <Info icone={Repeat}>
