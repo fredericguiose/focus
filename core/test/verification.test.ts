@@ -114,6 +114,20 @@ describe('verifierEngagements', () => {
       expect(juger('2026-11-04T08:00:00Z', mesures)).toEqual([['revision', 'saute_non_declare']]);
     });
 
+    it('13/12 — heure limite : une coche à midi ou après ne compte plus pour le jour', () => {
+      const limite = lireConfig(remplacer(yaml, '{ mesure: coche, etiquette: maths }', '{ mesure: coche, etiquette: maths, avant: "12:00" }'));
+      const jugerAvec = (maintenant: string, mesures: Mesure[]) =>
+        verifierEngagements(contexte(maintenant, { config: limite }), mesures, '2026-11-03', '2026-11-03').map((e) => e.statut);
+      // Paris, UTC+1 : 10:59Z = 11:59 locale, 11:00Z = 12:00 locale.
+      expect(jugerAvec('2026-11-03T20:00:00Z', [coche('2026-11-03T10:59:00Z', ['maths'])])).toEqual(['fait']);
+      expect(jugerAvec('2026-11-03T10:00:00Z', [])).toEqual(['a_faire']);
+      // Midi passé sans coche : manqué tout de suite, et une coche tardive n'y change rien.
+      expect(jugerAvec('2026-11-03T11:00:00Z', [])).toEqual(['saute_non_declare']);
+      expect(jugerAvec('2026-11-03T20:00:00Z', [coche('2026-11-03T11:00:00Z', ['maths'])])).toEqual(['saute_non_declare']);
+      expect(jugerAvec('2026-11-04T08:00:00Z', [coche('2026-11-03T16:00:00Z', ['maths'])])).toEqual(['saute_non_declare']);
+      expect(() => lireConfig(remplacer(yaml, 'etiquette: maths }', 'etiquette: maths, avant: "midi" }'))).toThrow(/heure limite attendue/);
+    });
+
     it('la config refuse une coche sans étiquette, et une étiquette sans coche', () => {
       expect(() => lireConfig(remplacer(yaml, '{ mesure: coche, etiquette: maths }', '{ mesure: coche }'))).toThrow(/etiquette va avec mesure: coche/);
       expect(() => lireConfig(remplacer(yaml, '{ mesure: coche, etiquette: maths }', '{ mesure: seance, etiquette: maths }'))).toThrow(/etiquette va avec mesure: coche/);

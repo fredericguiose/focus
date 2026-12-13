@@ -294,6 +294,11 @@ export interface Verification {
   mesure: TypeMesure;
   /** Type `coche` : seule une tâche cochée qui porte cette étiquette compte. */
   etiquette?: string;
+  /**
+   * 13/12 (« si j'ai pas fait mon planning à midi […] ça annule l'engagement ») : heure locale
+   * limite. Une mesure qui commence à cette heure ou après ne compte plus pour ce jour-là.
+   */
+  avant?: HeureLocale;
 }
 
 export type DemandeException =

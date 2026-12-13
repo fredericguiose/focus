@@ -218,7 +218,7 @@ const schemaEngagement = z
     preparation: dureeOuMinutes.optional(),
     reveil: heure.optional(),
     obligatoire: z.boolean().default(true),
-    verification: z.strictObject({ mesure: texte, etiquette: texte.optional() }).optional(),
+    verification: z.strictObject({ mesure: texte, etiquette: texte.optional(), avant: texte.optional() }).optional(),
   })
   .superRefine((e, ctx) => {
     if (e.verification && !(TYPES_DE_MESURE as readonly string[]).includes(e.verification.mesure)) {
@@ -234,6 +234,9 @@ const schemaEngagement = z
         path: ['verification', 'etiquette'],
         message: "etiquette va avec mesure: coche, et seulement avec elle (l'étiquette Todoist de la tâche à cocher)",
       });
+    }
+    if (e.verification?.avant !== undefined && !estHeure(e.verification.avant)) {
+      ctx.addIssue({ code: 'custom', path: ['verification', 'avant'], message: 'avant : heure limite attendue au format "HH:MM"' });
     }
     if (e.preparation !== undefined && e.heure === undefined) {
       ctx.addIssue({ code: 'custom', path: ['preparation'], message: 'preparation sans heure : elle se retranche de heure' });
@@ -475,7 +478,7 @@ function normaliser(b: ConfigBrute): Config {
         preparationMin: e.preparation,
         reveil: e.reveil,
         obligatoire: e.obligatoire,
-        verification: e.verification && sansIndefinis({ mesure: e.verification.mesure as TypeMesure, etiquette: e.verification.etiquette }),
+        verification: e.verification && sansIndefinis({ mesure: e.verification.mesure as TypeMesure, etiquette: e.verification.etiquette, avant: e.verification.avant }),
       }),
     ),
     apps: surTout(b.apps, (a): App => sansIndefinis({ nom: a.nom, domaines: a.domaines, iphone: a.iphone, programmes: a.programmes })),

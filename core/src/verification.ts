@@ -3,7 +3,7 @@
 
 import type { Contexte, DateLocale, DemandeException, EngagementVerifie, Exception, Mesure, StatutEngagement, SuiviDesMesures } from './types';
 import { concerne, engagementEffectif, engagementsDuJour, exceptionsTriees, routineDuJour } from './journee';
-import { ajouterJours, dateLocale, instantLocal, jourSemaine, lireInstant } from './temps';
+import { ajouterJours, dateLocale, instantLocal, jourSemaine, lireInstant, local } from './temps';
 
 type Ajout = Extract<DemandeException, { type: 'ajoute' }>;
 
@@ -79,12 +79,14 @@ export function verifierEngagements(contexte: Contexte, mesures: Mesure[], du: D
       // La preuve : celle de la configuration, sinon celle que l'engagement porte lui-même (12/12).
       const verification = config.engagements[id]?.verification ?? present?.verification ?? repetes.get(id)?.verification;
       if (!verification) continue;
-      const { mesure: type, etiquette } = verification;
+      const { mesure: type, etiquette, avant } = verification;
       const fait = mesures.some(
         (m) =>
           m.type === type &&
           (etiquette === undefined || (m.etiquettes ?? []).includes(etiquette)) &&
-          dateLocale(lireInstant(m.debut), routine.fuseau) === date,
+          dateLocale(lireInstant(m.debut), routine.fuseau) === date &&
+          // Passé l'heure limite, la mesure ne rattrape plus le jour.
+          (avant === undefined || local(lireInstant(m.debut), routine.fuseau).heure < avant),
       );
       // Déplacé à un autre jour : il n'est plus dû ici (une mesure le jour même compte quand même).
       if (retraits.get(id) && !fait) continue;
@@ -99,11 +101,14 @@ export function verifierEngagements(contexte: Contexte, mesures: Mesure[], du: D
       // La source n'a pas synchronisé depuis la fin de ce jour : sa mesure manque peut-être.
       const finDuJour = instantLocal(ajouterJours(date, 1), 0, routine.fuseau);
       const muette = source !== undefined && (source.synchronisee === null || lireInstant(source.synchronisee) < finDuJour);
+      // 13/12 : passé l'heure limite, le jour même, il n'est plus « à faire » : il est manqué.
+      const ici = local(maintenant, routine.fuseau);
+      const echu = passe || (avant !== undefined && ici.date === date && ici.heure >= avant);
       let statut: StatutEngagement;
       if (fait) statut = 'fait';
       else if (passe && !retire && muette) statut = 'connecteur_inactif';
-      else if (!obligatoire) statut = retire || passe ? 'facultatif_non_fait' : 'a_faire';
-      else statut = retire ? 'saute_declare' : passe ? 'saute_non_declare' : 'a_faire';
+      else if (!obligatoire) statut = retire || echu ? 'facultatif_non_fait' : 'a_faire';
+      else statut = retire ? 'saute_declare' : echu ? 'saute_non_declare' : 'a_faire';
       // Un engagement créé hors de la configuration garde son nom tel qu'il a été saisi.
       const nom = Object.hasOwn(config.engagements, id) ? id.charAt(0).toUpperCase() + id.slice(1) : id;
       resultat.push({ date, engagement: id, nom, statut });
