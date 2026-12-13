@@ -574,7 +574,8 @@ async function calculerTachesEligibles(deps: Dependances, db: D1Database, jeton:
         eligible: maintenant.getTime() >= ms(eligible),
       };
     });
-  return { journee: journee.date, taches };
+  // `raison_min` (12/12) : les clients demandent une raison de cette longueur avant d'ouvrir une session.
+  return { journee: journee.date, taches, raison_min: contexte.config.sessions.raisonMin ?? 0 };
 }
 
 /** Pour l'extension (et le téléphone) : pourquoi cette cible est bloquée, et par quelle app. */

@@ -45,6 +45,35 @@ describe('sessions (§4.5)', () => {
     expect(planning.corps.sessions[0].id).toBe(s.id);
   });
 
+  it('raison d\'ouverture (12/12) : gardée quand elle est donnée, sans être exigée par défaut', async () => {
+    const s = await ouvrir();
+    expect(s.raison).toBeNull();
+    await api.post(`/v1/sessions/${s.id}/fermer`, web, {});
+    const r = await api.post('/v1/sessions', web, { ...OUVERTURE, raison: '  Relire la correction du DM avec ChatGPT.  ' });
+    expect(r.statut).toBe(201);
+    expect(r.corps.session.raison).toBe('Relire la correction du DM avec ChatGPT.');
+    expect((await api.get('/v1/planning', pc)).corps.sessions[0].raison).toBe('Relire la correction du DM avec ChatGPT.');
+    expect((await api.get('/v1/taches', web)).corps.raison_min).toBe(0);
+  });
+
+  it('raison d\'ouverture : exigée si la configuration pose raison_min, avec le compte de caractères', async () => {
+    const config = configExemple();
+    config.sessions.raisonMin = 20;
+    await installerConfig(config, 'c0ffee2');
+    expect((await api.get('/v1/taches', web)).corps.raison_min).toBe(20);
+    const sans = await api.post('/v1/sessions', web, OUVERTURE);
+    expect(sans).toMatchObject({ statut: 400, corps: { erreur: 'raison_requise', champ: 'raison', minimum: 20, fournis: 0 } });
+    const courte = await api.post('/v1/sessions', web, { ...OUVERTURE, raison: '   trop court   ' });
+    expect(courte.corps).toMatchObject({ erreur: 'raison_requise', minimum: 20, fournis: 10 });
+    const longue = await api.post('/v1/sessions', web, { ...OUVERTURE, raison: 'x'.repeat(501) });
+    expect(longue.statut).toBe(400);
+    const ok = await api.post('/v1/sessions', web, { ...OUVERTURE, raison: 'Relire la correction du DM.' });
+    expect(ok.statut).toBe(201);
+    // Une session impossible pour une autre cause le dit d'abord : la raison n'y changerait rien.
+    const recente = await api.post('/v1/sessions', web, { ...OUVERTURE, tache_id: '2' });
+    expect(recente.corps.erreur).toBe('tache_trop_recente');
+  });
+
   it('apps : un identifiant de groupe est déplié (apps du catalogue, sans doublon) ; inconnu refusé', async () => {
     const r = await api.post('/v1/sessions', web, { ...OUVERTURE, apps: ['ia_conversationnelle', 'chatgpt', 'youtube'] });
     expect(r.statut).toBe(201);

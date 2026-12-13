@@ -45,10 +45,20 @@ describe('validerConfig — exemple', () => {
       plafondQuotidienMin: 180,
       plafondsAppsMin: {},
       attentesS: [0, 3, 5, 10, 15, 20],
+      raisonMin: 0,
       delaiNouvelleTacheMin: 15,
       expirationQuestionS: 60,
       intervalleQuestionMin: { pc: 25, iphone: 10 },
     });
+  });
+
+  it('raison d\'ouverture de session (12/12) : absente par défaut, un nombre de caractères sinon', () => {
+    const avec = (ligne: string) => validerConfig(remplacer(EXEMPLE, '  attentes_s: [0, 3, 5, 10, 15, 20]\n', `  attentes_s: [0, 3, 5, 10, 15, 20]\n${ligne}`));
+    const r = avec('  raison_min: 20\n');
+    if (!r.ok) throw new Error(r.erreurs.join('\n'));
+    expect(r.config.sessions.raisonMin).toBe(20);
+    expect(avec('  raison_min: -1\n').ok).toBe(false);
+    expect(avec('  raison_min: 501\n').ok).toBe(false);
   });
 
   it('applique les défauts (todoist, sessions)', () => {

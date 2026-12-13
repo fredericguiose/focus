@@ -1,5 +1,6 @@
 // Sessions de travail (conception §4.5). Rien de calculable n'est stocké : le plafond du jour
 // et le rang des « continue » sont recalculés depuis les tables à chaque demande.
+import { RAISON_SESSION_MAX } from '../../core/src/config';
 import type { Config, Contexte, Instant, Journee, Moteur, Tache } from '../../core/src/types';
 import { cumulTempsActifS } from './activite';
 import { instructionsInvalider } from './cache';
@@ -7,7 +8,7 @@ import { chargerContexte, nouvelIdentifiant } from './contexte';
 import type { Dependances, JetonAuthentifie } from './env';
 import { ErreurApi, requeteInvalide } from './erreurs';
 import { decaler, heureLocale, ms, versInstant } from './temps';
-import { type Corps, listeDeTextes, texte } from './validation';
+import { type Corps, listeDeTextes, texte, texteFacultatif } from './validation';
 
 type MotifFin = 'fermee' | 'arretee' | 'sans_reponse' | 'tache_terminee' | 'mode_interdit' | 'plafond_atteint';
 
@@ -24,6 +25,8 @@ interface LigneSession {
   /** App dont le plafond s'applique depuis `compteur_depuis` ; null = plafond commun (migration 0004). */
   compteur: string | null;
   compteur_depuis: string | null;
+  /** Pourquoi la session a été ouverte (migration 0008) ; null : pas de raison donnée. */
+  raison: string | null;
 }
 
 interface LigneQuestion {
@@ -50,6 +53,8 @@ export interface VueSession {
   ouverte_le: string;
   fermee_le: string | null;
   motif_fin: MotifFin | null;
+  /** Pourquoi elle a été ouverte, en ses mots (12/12) ; null si aucune raison n'a été donnée. */
+  raison: string | null;
   question: { id: string; posee_a: string; attente_s: number; expire_a: string } | null;
   /**
    * App à plafond propre sur laquelle la session compte (ex. « claude_code »), null pour une session
@@ -64,7 +69,7 @@ export interface VueSession {
   fin_au_plus_tard: string | null;
 }
 
-const COLONNES_SESSION = `s.id, s.type, s.tache_id, s.tache_nom, s.appareil, s.apps, s.ouverte_le, s.fermee_le, s.motif_fin, s.compteur, s.compteur_depuis`;
+const COLONNES_SESSION = `s.id, s.type, s.tache_id, s.tache_nom, s.appareil, s.apps, s.ouverte_le, s.fermee_le, s.motif_fin, s.compteur, s.compteur_depuis, s.raison`;
 
 async function chargerSessions(db: D1Database, utilisateur: string, filtre: string, valeurs: unknown[]): Promise<SessionChargee[]> {
   const { results } = await db
@@ -235,6 +240,7 @@ export function vueSession(config: Config, s: SessionChargee, finAuPlusTard: str
     ouverte_le: s.session.ouverte_le,
     fermee_le: s.session.fermee_le,
     motif_fin: s.session.motif_fin,
+    raison: s.session.raison ?? null,
     question: s.question && !s.session.fermee_le ? { ...s.question } : null,
     plafond_app: s.session.compteur,
     fin_au_plus_tard: s.session.fermee_le ? null : finAuPlusTard,
@@ -391,6 +397,24 @@ function exigerSessionPossible(moteur: Moteur, contexte: Contexte, appareil: str
 
 // ─── Points d'entrée ─────────────────────────────────────────────────────────
 
+/**
+ * 12/12 : la raison d'ouverture (« pourquoi j'ai besoin de cette app »), à la place des 10 s
+ * d'attente. Exigée seulement si la configuration pose `sessions.raison_min` ; toujours gardée
+ * quand elle est fournie.
+ */
+function raisonDOuverture(config: Config, corps: Corps): string | null {
+  const raison = (texteFacultatif(corps, 'raison', RAISON_SESSION_MAX) ?? '').trim();
+  const minimum = config.sessions.raisonMin ?? 0;
+  if (raison.length < minimum) {
+    throw new ErreurApi(400, 'raison_requise', `Ouvrir une session demande une raison d'au moins ${minimum} caractères (${raison.length} fournis).`, {
+      champ: 'raison',
+      minimum,
+      fournis: raison.length,
+    });
+  }
+  return raison === '' ? null : raison;
+}
+
 async function preparer(deps: Dependances, db: D1Database, jeton: JetonAuthentifie) {
   const maintenant = deps.maintenant();
   const { contexte, version } = await chargerContexte(db, jeton.utilisateur, maintenant);
@@ -431,6 +455,8 @@ export async function ouvrirSession(deps: Dependances, db: D1Database, jeton: Je
   const cumuls = await cumulsSessionsS(db, jeton.utilisateur, journee, maintenant, config);
   exigerSousPlafond(config, cumuls, compteur);
   const cumulS = cumuls.get(compteur) ?? 0;
+  // En dernier : une session impossible pour une autre cause ne se règle pas en écrivant une raison.
+  const raison = raisonDOuverture(config, corps);
 
   const rang = await compterContinues(db, jeton.utilisateur, tache.id, journee);
   const session: LigneSession = {
@@ -445,18 +471,19 @@ export async function ouvrirSession(deps: Dependances, db: D1Database, jeton: Je
     motif_fin: null,
     compteur,
     compteur_depuis: compteur === null ? null : versInstant(maintenant),
+    raison,
   };
   const question = nouvelleQuestion(deps.moteur, config, appareil, maintenant, rang);
   try {
     await db.batch([
       db
         .prepare(
-          `INSERT INTO sessions (id, utilisateur, type, tache_id, tache_nom, appareil, apps, ouverte_le, version_config, compteur, compteur_depuis)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO sessions (id, utilisateur, type, tache_id, tache_nom, appareil, apps, ouverte_le, version_config, compteur, compteur_depuis, raison)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           session.id, jeton.utilisateur, session.type, session.tache_id, session.tache_nom, appareil, session.apps,
-          session.ouverte_le, version, session.compteur, session.compteur_depuis,
+          session.ouverte_le, version, session.compteur, session.compteur_depuis, session.raison,
         ),
       insererQuestion(db, jeton.utilisateur, session.id, question),
       ...instructionsInvalider(db, jeton.utilisateur),

@@ -177,6 +177,11 @@ export interface Config {
      */
     tempsActif?: { app: string; margeMin: number; exemptions: string[] };
     attentesS: number[];
+    /**
+     * 12/12 : nombre minimal de caractères de la raison exigée pour ouvrir une session (à la place
+     * des 10 s d'attente). 0 ou absent (config normalisée d'avant le 12/12) : pas exigée.
+     */
+    raisonMin?: number;
     delaiNouvelleTacheMin: number;
     expirationQuestionS: number;
     intervalleQuestionMin: { pc: number; iphone: number };

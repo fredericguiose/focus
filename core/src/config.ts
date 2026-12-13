@@ -38,6 +38,8 @@ const texte = z.string().min(1);
 const heure = z.string().refine(estHeure, { error: 'heure invalide : attendu "HH:MM" (24 h, entre guillemets)' });
 const date = z.string().refine(estDate, { error: 'date invalide : attendu "AAAA-MM-JJ"' });
 const entierPositif = z.number().int().min(0);
+/** Longueur maximale de la raison donnée à l'ouverture d'une session (12/12). */
+export const RAISON_SESSION_MAX = 500;
 const priorite = z.enum(['p1', 'p2', 'p3', 'p4']);
 
 const duree = z.string().transform((v, ctx) => {
@@ -372,6 +374,9 @@ const schemaConfig = z.strictObject({
         })
         .optional(),
       attentes_s: z.array(entierPositif).min(1).default([0, 3, 5, 10, 15, 20]),
+      // 12/12 : ouvrir une session demande d'écrire pourquoi on a besoin de l'app, à la place des
+      // 10 s d'attente. Nombre minimal de caractères ; 0 (défaut) : l'API ne l'exige pas.
+      raison_min: entierPositif.max(RAISON_SESSION_MAX).default(0),
       delai_nouvelle_tache: duree.default(15),
       expiration_question_s: entierPositif.default(60),
       intervalle_question: z
@@ -501,6 +506,7 @@ function normaliser(b: ConfigBrute): Config {
         ? { tempsActif: { app: b.sessions.temps_actif.app, margeMin: b.sessions.temps_actif.marge, exemptions: b.sessions.temps_actif.exemptions } }
         : {}),
       attentesS: b.sessions.attentes_s,
+      raisonMin: b.sessions.raison_min,
       delaiNouvelleTacheMin: b.sessions.delai_nouvelle_tache,
       expirationQuestionS: b.sessions.expiration_question_s,
       intervalleQuestionMin: b.sessions.intervalle_question,
@@ -776,7 +782,7 @@ const CLES_CONNUES = [
   'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim', 'conditions_en_plus', 'surcharges', 'retirer', 'routine_par_defaut',
   'calendrier', 'routine', 'du', 'au', 'todoist', 'etiquette_planning', 'etiquette_recap', 'recap_tolerance_jours',
   'prioritaires', 'etiquettes_exclues', 'prix_du_report', 'par_report', 'plafond', 'commentaire_min', 'deadline',
-  'reports_max', 'jours_minimum', 'plafond_quotidien', 'plafonds_apps', 'temps_actif', 'marge', 'exemptions', 'app', 'attentes_s', 'delai_nouvelle_tache',
+  'reports_max', 'jours_minimum', 'plafond_quotidien', 'plafonds_apps', 'temps_actif', 'marge', 'exemptions', 'app', 'attentes_s', 'raison_min', 'delai_nouvelle_tache',
   'expiration_question_s', 'intervalle_question', 'pc', 'apres', 'avant', 'decale_par', 'prorata', 'taches', 'rien_fait',
   'plancher_bonus', 'filtre', 'au_plus',
   'priorites', 'etiquettes_incluses', 'verification', 'mesure', 'etiquette', 'synchro', 'xiaomi', 'hevy', 'google_agenda', 'agenda',
