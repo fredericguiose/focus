@@ -73,13 +73,16 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-medium">{p.taches === 'retards' ? 'Retards à rattraper' : 'Tâches P1/P2 du jour'}</span>
                 <span className={cn('font-semibold tabular-nums', fini && 'text-succes')}>{p.total === 0 ? 'aucun' : `${p.faites}/${p.total}`}</span>
+              </span>
+              {/* Le pas est à côté de l'heure qu'il fait reculer. */}
+              <span className="flex items-baseline justify-end gap-2 text-right">
                 {!fini && pasMin > 0 ? (
                   <span className="text-muted-foreground text-xs whitespace-nowrap">
                     −{formaterDuree(pasMin)} par {p.taches === 'retards' ? 'retard' : 'tâche'}
                   </span>
                 ) : null}
+                <span className={cn('font-semibold tabular-nums', retient ? 'text-avertissement' : fini ? 'text-succes' : 'text-muted-foreground')}>{h(p.ouverture)}</span>
               </span>
-              <span className={cn('text-right font-semibold tabular-nums', retient ? 'text-avertissement' : fini ? 'text-succes' : 'text-muted-foreground')}>{h(p.ouverture)}</span>
               {/* La barre se remplit avec ce qui est fait. */}
               <span className="bg-muted col-span-2 h-1.5 overflow-hidden rounded-full" aria-hidden>
                 <span className={cn('block h-full rounded-full', fini ? 'bg-succes' : 'bg-avertissement')} style={{ width: `${p.total === 0 ? 100 : (p.faites / p.total) * 100}%` }} />
