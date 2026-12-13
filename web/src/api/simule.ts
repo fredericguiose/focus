@@ -1583,6 +1583,31 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         sessions = sessions.filter((x) => x !== s);
       }),
 
+    // Démonstration : la semaine demandée reprend les mesures fictives des 7 derniers jours, datées
+    // de cette semaine-là (les heures gardent leur écart au jour).
+    semaineSommeil: async (debut) => {
+      const s = await api.statut();
+      const fin = ajouterJours(debut, 6);
+      const jours = Math.round((Date.parse(`${fin}T00:00:00Z`) - Date.parse(`${s.journee.date}T00:00:00Z`)) / 86_400_000);
+      const d = (date: DateLocale) => ajouterJours(date, jours);
+      const i = <T extends string | null>(instant: T): T => (instant === null ? instant : (versInstant(Date.parse(instant) + jours * 86_400_000) as T));
+      const nuits = (s.nuits ?? []).map((n) => ({ ...n, nuit: d(n.nuit) }));
+      const bilans = s.bilans_semaines ?? [];
+      const rang = Math.min(bilans.length - 1, Math.max(0, Math.round(-jours / 7)));
+      const vide = { debut, fin, dette_min: 0, rattrape_min: 0, non_rattrape_min: 0, nuits_mesurees: 0, nuits_total: 7 };
+      return copie({
+        debut,
+        fin,
+        fuseau,
+        precedente_consultable: -jours < 7 * 8,
+        semaine: { ...(bilans[rang] ?? vide), debut, fin },
+        precedente: { ...(bilans[rang + 1] ?? vide), debut: ajouterJours(debut, -7), fin: ajouterJours(debut, -1) },
+        nuits,
+        siestes_du_dimanche_min: 0,
+        levers: { ...s.levers!, jours: s.levers!.jours.map((l) => ({ ...l, date: d(l.date), prevu: i(l.prevu), mesure: i(l.mesure) })) },
+        couchers: { ...s.couchers!, nuits: s.couchers!.nuits.map((c) => ({ ...c, nuit: d(c.nuit), prevu: i(c.prevu), mesure: i(c.mesure) })) },
+      });
+    },
     etiquettesTodoist: () => servir(() => ({ connecte: true, etiquettes: ['lecture', 'maths', 'planning', 'recap'] })),
     groupesApps: () => servir(reponseGroupes),
     enregistrerGroupesApps: (groupes) =>

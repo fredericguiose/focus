@@ -1,7 +1,7 @@
 // Planning d'un appareil (§4.3), statut pour l'interface, tâches du jour, raison d'un blocage.
 import type { ActionsIphone, ActionsPc, Config, ConfigNuit, Contexte, DateLocale, FaitsTodoist, EngagementPrevu, JournalDesCouchers, JournalDesLevers, Journee, Mesure, Moteur, Segment, SortieMode, SuiviDesMesures } from '../../core/src/types';
 import { tachesQuiRetiennent } from '../../core/src/conditions';
-import { dettesHebdomadaires, lundiDe, nuitsDeLaSemaine, SEMAINES_DE_BILAN, semaineAffichee } from '../../core/src/dette';
+import { compteSemaine, dettesHebdomadaires, lundiDe, nuitsDeLaSemaine, SEMAINES_DE_BILAN, semaineAffichee } from '../../core/src/dette';
 import { JOURS_DU_JOURNAL_DES_LEVERS } from '../../core/src/levers';
 import { JOURS_SEMAINE, jourSemaine } from '../../core/src/temps';
 import { citeSousPlancher } from '../../core/src/config';
@@ -11,7 +11,7 @@ import { lireMesuresDesEngagements, lireSuiviDesMesures } from './coches';
 import { etatSynchroHevy } from './hevy';
 import { usagesDesEtiquettes } from './planifie';
 import { CLES_CALCUL, ecrireCalcul, lireCalcul } from './cache';
-import { CLES_CACHE, chargerContexte, lireCache } from './contexte';
+import { CLES_CACHE, chargerContexte, exceptionsEntre, lireCache } from './contexte';
 import type { Dependances, JetonAuthentifie } from './env';
 import { ErreurApi, requeteInvalide } from './erreurs';
 import {
@@ -25,7 +25,7 @@ import {
   tachesDuJour,
   type VueSession,
 } from './sessions';
-import { etatSynchro, type JourneeDeVeille, lireSommeil, rattacherAuxNuits, type Sieste, type SommeilMesure, separerSiestes } from './sommeil';
+import { etatSynchro, type JourneeDeVeille, leversMesures, lireSommeil, rattacherAuxNuits, type Sieste, type SommeilMesure, separerSiestes } from './sommeil';
 import { ajouterJours, dateLocale, debutJourLocal, decaler, heureLocale, ms, versInstant } from './temps';
 
 export const HORIZON_H = 36;
@@ -716,5 +716,69 @@ function vueSessionsDuJour(config: Config, cumuls: Map<string | null, number>) {
     ...(recherche
       ? { recherche_rapide: { quota_min: recherche.quotaMin, utilise_min: Math.floor(utiliseS / 60), reste_s: Math.max(0, recherche.quotaMin * 60 - utiliseS) } }
       : {}),
+  };
+}
+
+// ── Semaine passée (13/12) ────────────────────────────────────────────────────
+
+/** Semaines consultables en arrière : au-delà, les mesures et les prévus figés se raréfient. */
+export const SEMAINES_CONSULTABLES = 26;
+
+/**
+ * GET /v1/sommeil/semaine?debut=AAAA-MM-JJ (13/12 : « qu'on puisse voir sur plusieurs semaines ») :
+ * une semaine close, du lundi `debut` au dimanche, telle que les cartes Sommeil et Régularité la
+ * montrent. Son compte et celui de la semaine d'avant (tendance), ses nuits, ses levers et ses
+ * couchers. Lue à la demande : rien de cela n'alourdit le statut. Les exceptions, le sommeil et les
+ * prévus figés de l'époque sont relus : le contexte courant ne garde que le récent.
+ */
+export async function semaineDeSommeil(deps: Dependances, db: D1Database, jeton: JetonAuthentifie, debut: string | undefined) {
+  const maintenant = deps.maintenant();
+  const { contexte: courant } = await chargerContexte(db, jeton.utilisateur, maintenant);
+  const journee = deps.moteur.journeeCourante(courant);
+  const attendu = 'Paramètre « debut » : le lundi (AAAA-MM-JJ) d’une semaine finie.';
+  if (!debut || !/^\d{4}-\d{2}-\d{2}$/.test(debut) || Number.isNaN(Date.parse(`${debut}T00:00:00Z`)) || lundiDe(debut) !== debut) {
+    throw requeteInvalide(attendu, { champ: 'debut' });
+  }
+  const fin = ajouterJours(debut, 6);
+  if (fin > journee.date || debut < ajouterJours(lundiDe(journee.date), -7 * SEMAINES_CONSULTABLES)) throw requeteInvalide(attendu, { champ: 'debut' });
+
+  // Deux semaines de nuits (celle-ci et la précédente, pour la tendance), plus la marge des siestes et des levers.
+  const depuis = ajouterJours(debut, -10);
+  const [exceptions, sommeil, figes] = await Promise.all([
+    exceptionsEntre(db, jeton.utilisateur, depuis, ajouterJours(fin, 1)),
+    lireSommeil(db, jeton.utilisateur, versInstant(debutJourLocal(depuis, journee.fuseau))),
+    prevusFiges(db, jeton.utilisateur, depuis),
+  ]);
+  const sans: Contexte = { ...courant, exceptions, leversMesures: undefined };
+  // Levers mesurés de l'époque, comme le contexte courant les calcule pour les derniers jours.
+  const veilles: JourneeDeVeille[] = [];
+  for (let date = depuis; date <= ajouterJours(fin, 1); date = ajouterJours(date, 1)) {
+    const j = deps.moteur.sommeilDuJour(sans, date);
+    veilles.push({ date, fuseau: j.fuseau, lever: j.lever, coucher: j.coucherApplique });
+  }
+  const finies = sommeil.filter((s) => Date.parse(s.fin) <= maintenant.getTime());
+  const contexte: Contexte = { ...sans, leversMesures: leversMesures(finies, veilles, maintenant) };
+
+  // Les 14 nuits d'avant le dimanche : du dimanche soir d'il y a deux semaines au samedi soir de celle-ci.
+  const dimanche = deps.moteur.journee(contexte, fin);
+  const lues = dernieresNuits(deps.moteur, contexte, dimanche, finies, 14);
+  const cible = contexte.config.sommeil.cibleMin;
+  const siestesDuDimanche = { jour: fin, minutes: somme(lues.aujourdhui) };
+  const compte = (lundi: string) => {
+    const c = compteSemaine(lundi, lues.nuits, cible, siestesDuDimanche);
+    return { debut: c.debut, fin: c.fin, dette_min: c.dette_min, rattrape_min: c.rattrape_min, non_rattrape_min: c.reste_min, nuits_mesurees: c.nuits_mesurees, nuits_total: c.nuits_total };
+  };
+  return {
+    debut,
+    fin,
+    fuseau: journee.fuseau,
+    /** Faux : pas de semaine plus ancienne à montrer. */
+    precedente_consultable: ajouterJours(debut, -7) >= ajouterJours(lundiDe(journee.date), -7 * SEMAINES_CONSULTABLES),
+    semaine: compte(debut),
+    precedente: compte(ajouterJours(debut, -7)),
+    nuits: nuitsDeLaSemaine(debut, lues.nuits),
+    siestes_du_dimanche_min: siestesDuDimanche.minutes,
+    levers: vueLevers(deps.moteur.journalDesLevers(contexte, fin, figes.levers)),
+    couchers: vueCouchers(deps.moteur.journalDesCouchers(contexte, fin, lues.endormissements, figes.couchers)),
   };
 }

@@ -1,10 +1,13 @@
 import { ArrowDown, ArrowUp, BedDouble, CalendarX, CircleCheck, Equal, Moon, TrendingDown, Undo2, Watch } from 'lucide-react';
+import { useState } from 'react';
 import { Bar, BarChart, Cell, ReferenceLine, XAxis, YAxis } from 'recharts';
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { type ChartConfig, ChartContainer, ChartTooltip } from '@/components/ui/chart';
 import type { BilanSemaine, DateLocale, DetteSemaine, NuitPassee, PhasesSommeil, ReponseStatut } from '@/api/contrat';
+import { NavSemaines } from '@/composants/sommeil/NavSemaines';
+import { useSemainePassee } from '@/hooks/useSemainePassee';
 import { ajouterJours, formaterDateCourte, formaterDuree, formaterHeure } from '@/lib/temps';
 import { cn } from '@/lib/utils';
 import { semaineAffichee } from '../../../../core/src/dette';
@@ -423,12 +426,28 @@ export function CarteSommeil({ statut }: { statut: ReponseStatut }) {
   const siesteApres = derniere ? siesteApresNuit(derniere.nuit, nuits, statut.journee.date, statut.siestes_du_jour_min ?? 0) : 0;
   const ecart = derniere ? ecartNuitEnMots(dormi(derniere)! - objectif, siesteApres) : null;
   // Semaine en cours, ou la dernière close tant que la nouvelle n'a aucune nuit mesurée.
-  const blocSemaine = semaineAAfficher(statut.dette_semaine, statut.bilans_semaines);
+  const duStatut = semaineAAfficher(statut.dette_semaine, statut.bilans_semaines);
+  // 13/12 : remonter de semaine en semaine. `recul` 0 : la semaine du statut ; au-delà, une semaine
+  // close lue à la demande (la dernière lue reste affichée, estompée, pendant que la suivante arrive).
+  const [recul, setRecul] = useState(0);
+  const lundiDemande = duStatut && recul > 0 ? ajouterJours(duStatut.semaine.debut, -7 * recul) : null;
+  const passee = useSemainePassee(lundiDemande);
+  const ancienne = recul > 0 ? passee.donnees : null;
+  const blocSemaine = ancienne
+    ? {
+        semaine: { ...ancienne.semaine, reste_min: ancienne.semaine.non_rattrape_min, titre: `Semaine du ${jourEtMois(ancienne.debut)} · close`, close: true },
+        precedente: ancienne.precedente.nuits_mesurees > 0 ? ancienne.precedente : undefined,
+      }
+    : duStatut;
   const tardive = statut.sieste_tardive ?? null;
   // Graphique : la même semaine que le bloc, lun. → dim. (nuits de la semaine, et les 7 dernières pour
   // la sieste du lendemain ; `nuits_semaine` absent d'une API plus ancienne : les 7 dernières seules).
   const connues = [...(statut.nuits_semaine ?? []), ...nuits.filter((n) => !statut.nuits_semaine?.some((x) => x.nuit === n.nuit))];
-  const colonnes = blocSemaine ? colonnesDeLaSemaine(blocSemaine.semaine.debut, connues, statut.journee.date, statut.siestes_du_jour_min ?? 0) : null;
+  const colonnes = ancienne
+    ? colonnesDeLaSemaine(ancienne.debut, ancienne.nuits, ancienne.fin, ancienne.siestes_du_dimanche_min)
+    : blocSemaine
+      ? colonnesDeLaSemaine(blocSemaine.semaine.debut, connues, statut.journee.date, statut.siestes_du_jour_min ?? 0)
+      : null;
   const titreGraphique = blocSemaine ? `Semaine du ${jourEtMois(blocSemaine.semaine.debut)}` : '';
   const colonnesFinies = colonnes?.filter((c) => !c.avenir).length ?? 0;
   const colonnesMesurees = colonnes?.filter((c) => c.minutes !== null).length ?? 0;
@@ -464,14 +483,21 @@ export function CarteSommeil({ statut }: { statut: ReponseStatut }) {
             <Watch className="size-4 shrink-0" /> Pas encore de nuit mesurée par la montre.
           </p>
         )}
+        {duStatut && passee.possible ? (
+          <div className="flex items-center justify-between gap-2 border-t pt-4">
+            <span className="text-sm font-medium">Par semaine</span>
+            <NavSemaines recul={recul} surRecul={setRecul} peutReculer={ancienne ? ancienne.precedente_consultable : true} charge={passee.charge} sujet="sommeil" />
+          </div>
+        ) : null}
+        {passee.erreur ? <p className="text-avertissement text-xs">Cette semaine n'a pas pu être lue.</p> : null}
         {blocSemaine ? (
-          <div className="grid gap-1.5">
+          <div className={cn('grid gap-1.5', passee.charge && 'opacity-60')}>
             <BlocSemaine semaine={blocSemaine.semaine} />
             {blocSemaine.precedente ? <Tendance semaine={blocSemaine.semaine} precedente={blocSemaine.precedente} /> : null}
           </div>
         ) : null}
         {colonnes ? (
-          <section className="grid gap-2" aria-label={titreGraphique}>
+          <section className={cn('grid gap-2', passee.charge && 'opacity-60')} aria-label={titreGraphique}>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
               <span className="text-muted-foreground">{titreGraphique}</span>
               {colonnesMesurees < colonnesFinies ? (

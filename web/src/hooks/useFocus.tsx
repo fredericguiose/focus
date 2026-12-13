@@ -92,6 +92,14 @@ export function useFocus(): ValeurFocus {
   return valeur;
 }
 
+/**
+ * L'API si le composant est monté sous <FournisseurFocus>, null sinon : pour une carte d'affichage
+ * qui sait lire un complément à la demande, mais reste montrable seule (sans, elle ne le propose pas).
+ */
+export function useApiSiPresente(): ApiFocus | null {
+  return useContext(ContexteFocus)?.api ?? null;
+}
+
 /** Statut garanti chargé : à utiliser dans les écrans, rendus seulement une fois le statut reçu. */
 export function useStatut(): ReponseStatut {
   const { statut } = useFocus();

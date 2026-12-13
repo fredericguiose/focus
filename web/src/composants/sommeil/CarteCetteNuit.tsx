@@ -1,4 +1,4 @@
-import { BedDouble, CalendarClock, Eye, ShieldAlert } from 'lucide-react';
+import { AlarmClock, BedDouble, CalendarClock, Eye, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 
 import type { ReponseStatut } from '@/api/contrat';
@@ -32,6 +32,9 @@ export function CarteCetteNuit({ statut, maintenant }: { statut: ReponseStatut; 
   const [dormir, setDormir] = useState(false);
   const [changer, setChanger] = useState(false);
   const [renoncer, setRenoncer] = useState(false);
+  const [lever, setLever] = useState(false);
+  // L'engagement de demain dont le réveil est le lever : c'est lui qu'on décale pour dormir plus tard.
+  const fixeLeLever = (statut.engagements_demain ?? []).find((e) => e.reveil === statut.journee.leverSuivant);
   const j = statut.journee;
   const actions = statut.actions;
   const phase = statut.phase;
@@ -81,7 +84,11 @@ export function CarteCetteNuit({ statut, maintenant }: { statut: ReponseStatut; 
               )
             }
           />
-          <Fait titre="Lever" valeur={formaterHeure(j.leverSuivant, j.fuseau)} detail={formaterEcart(Date.parse(j.leverSuivant) - maintenant)} />
+          <Fait
+            titre="Lever"
+            valeur={formaterHeure(j.leverSuivant, j.fuseau)}
+            detail={`${formaterEcart(Date.parse(j.leverSuivant) - maintenant)}${fixeLeLever ? ` · ${fixeLeLever.nom}` : ''}`}
+          />
           {sansCoucher ? null : (
             <Fait
               titre="Ouverture de la soirée"
@@ -118,6 +125,12 @@ export function CarteCetteNuit({ statut, maintenant }: { statut: ReponseStatut; 
                   ) : null}
                 </Button>
               ) : null}
+              {fixeLeLever && !sansCoucher ? (
+                <Button size="lg" variant="outline" className="gap-2" onClick={() => setLever(true)}>
+                  <AlarmClock className="size-5" />
+                  Changer le lever
+                </Button>
+              ) : null}
               {mode && !mode.en_cours ? (
                 <Button size="lg" variant="ghost" className="text-muted-foreground gap-2" disabled={!mode.disponible} onClick={() => setRenoncer(true)}>
                   <Eye className="size-5" />
@@ -136,8 +149,8 @@ export function CarteCetteNuit({ statut, maintenant }: { statut: ReponseStatut; 
             ) : null}
           </div>
         )}
-        {sansCoucher ? null : <EngagementsDuLever statut={statut} />}
       </CardContent>
+      <EngagementsDuLever statut={statut} ouverte={lever} surChangement={setLever} />
       <JeVaisDormir ouverte={dormir} surChangement={setDormir} />
       <ChangerCoucher ouverte={changer} surChangement={setChanger} surRenoncer={() => setRenoncer(true)} />
       <RenoncerCoucher ouverte={renoncer} surChangement={setRenoncer} />

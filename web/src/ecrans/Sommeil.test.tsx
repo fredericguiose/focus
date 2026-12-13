@@ -11,6 +11,7 @@ import { EcranSommeil } from '@/ecrans/Sommeil';
 import { EcranStatut } from '@/ecrans/Statut';
 import { DELAI_APERCU_MS } from '@/hooks/useApercuPrix';
 import { useHeureServeur, useStatut } from '@/hooks/useFocus';
+import { oublierSemaines } from '@/hooks/useSemainePassee';
 import { avancer, rendreAvecFocus, vider } from '@/test/rendu';
 
 // Mardi 3 novembre à Paris : ouverture 19:50 (18:50Z), coucher 21:30 (20:30Z), lever mercredi 05:30.
@@ -56,6 +57,7 @@ async function reculer(api: ApiFocus, heure: string) {
 }
 
 beforeEach(() => {
+  oublierSemaines();
   vi.useFakeTimers();
 });
 
@@ -301,15 +303,37 @@ describe('13/12 — dette du dimanche et engagements du lever', () => {
     expect(resume).toBe('4 h 47 non rattrapées la semaine passée');
   });
 
-  it('page Sommeil : l’engagement qui fixe le lever se décale ou se retire sur place', async () => {
+  it('page Sommeil : « Changer le lever » ouvre la liste de ce qui fixe le lever, puis la fenêtre du geste', async () => {
     await rendre(SOIREE);
     await vider();
-    const section = screen.getByRole('region', { name: 'Ce qui fixe le lever' });
-    expect(section.textContent).toContain('Sport06:00 · réveil 05:30fixe le lever');
-    expect(within(section).getByText('fixe le lever')).toBeTruthy();
-    fireEvent.click(within(section).getAllByRole('button', { name: 'Décaler' })[0]!);
+    // La carte ne porte pas la liste : un bouton, et le nom de l'engagement sous l'heure du lever.
+    expect(screen.queryByRole('list', { name: 'Ce qui fixe le lever' })).toBeNull();
+    expect(screen.getByText(/· Sport$/)).toBeTruthy();
+    const liste = within(await ouvrir('Changer le lever')).getByRole('list', { name: 'Ce qui fixe le lever' });
+    expect(liste.textContent).toContain('Sportfixe le lever06:00 · réveil 05:30');
+    fireEvent.click(within(liste).getAllByRole('button', { name: 'Décaler' })[0]!);
     await vider();
     expect(within(screen.getByRole('dialog')).getByLabelText('Heure')).toBeTruthy();
+  });
+});
+
+describe('13/12 — remonter de semaine en semaine', () => {
+  it('Sommeil et Régularité : la flèche lit la semaine close d’avant, « Aujourd’hui » revient', async () => {
+    const { api } = await rendre(SOIREE);
+    const lire = vi.spyOn(api, 'semaineSommeil');
+    fireEvent.click(bouton('Semaine précédente (sommeil)')!);
+    await vider();
+    expect(lire).toHaveBeenLastCalledWith('2026-10-26');
+    expect(screen.getAllByText('Semaine du 26 oct. · close').length).toBeGreaterThan(0);
+    expect(bouton('Semaine suivante (sommeil)')!.disabled).toBe(false);
+    // La régularité a ses propres flèches, et la même semaine n'est pas relue.
+    fireEvent.click(bouton('Semaine précédente (régularité)')!);
+    await vider();
+    expect(lire).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/· semaine du 26 oct\./)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: "Aujourd'hui" })[0]!);
+    await vider();
+    expect(screen.queryByText('Semaine du 26 oct. · close')).toBeNull();
   });
 });
 

@@ -196,6 +196,25 @@ export interface BilanSemaine {
   nuits_total: number;
 }
 
+/**
+ * GET /v1/sommeil/semaine?debut= (13/12) : une semaine close, du lundi au dimanche, pour remonter
+ * dans les cartes Sommeil et Régularité. `precedente` : son compte, pour la tendance.
+ */
+export interface SemaineDeSommeil {
+  debut: DateLocale;
+  fin: DateLocale;
+  fuseau: string;
+  /** Faux : pas de semaine plus ancienne à montrer. */
+  precedente_consultable: boolean;
+  semaine: BilanSemaine;
+  precedente: BilanSemaine;
+  nuits: NuitPassee[];
+  /** Siestes du dimanche : elles rattrapent la nuit de samedi à dimanche. */
+  siestes_du_dimanche_min: number;
+  levers: RegulariteLevers;
+  couchers: RegulariteCouchers;
+}
+
 /** Une sieste : session de sommeil prise pendant la journée de veille. */
 export interface Sieste {
   debut: Instant;
@@ -685,6 +704,8 @@ export interface ApiFocus {
   choisirIcone(engagement: string, icone: string | null): Promise<void>;
   /** Historique des sessions des `jours` derniers jours (7 par défaut). */
   historiqueSessions(jours?: number): Promise<ReponseHistorique>;
+  /** Une semaine close du sommeil et de la régularité ; `debut` : son lundi. */
+  semaineSommeil(debut: DateLocale): Promise<SemaineDeSommeil>;
   /** Étiquettes du compte Todoist, par ordre alphabétique ; `connecte` faux sans jeton Todoist. */
   etiquettesTodoist(): Promise<{ connecte: boolean; etiquettes: string[] }>;
   groupesApps(): Promise<ReponseGroupes>;

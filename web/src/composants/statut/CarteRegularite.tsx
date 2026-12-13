@@ -1,12 +1,15 @@
 import { CalendarClock } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Bar, ComposedChart, ReferenceArea, Scatter, XAxis, YAxis } from 'recharts';
 
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { type ChartConfig, ChartContainer, ChartTooltip } from '@/components/ui/chart';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { CoucherDeLaNuit, DateLocale, LeverDuJour, RegulariteCouchers, RegulariteLevers, ReponseStatut } from '@/api/contrat';
-import { formaterDateCourte, formaterDuree, formaterHeure, instantLocal } from '@/lib/temps';
+import { NavSemaines } from '@/composants/sommeil/NavSemaines';
+import { useSemainePassee } from '@/hooks/useSemainePassee';
+import { ajouterJours, formaterDateCourte, formaterDuree, formaterHeure, instantLocal } from '@/lib/temps';
+import { lundiDe } from '../../../../core/src/dette';
 import { cn } from '@/lib/utils';
 import { nuitEnMots } from './CarteSommeil';
 
@@ -403,9 +406,19 @@ function Journal({
 
 /** Régularité des couchers (endormissements mesurés) et des levers : affichage seul. */
 export function CarteRegularite({ statut }: { statut: ReponseStatut }) {
-  const { levers, couchers } = statut;
+  // 13/12 : remonter de semaine en semaine. `recul` 0 : les 7 derniers jours du statut ; au-delà,
+  // une semaine close, du lundi au dimanche, lue à la demande.
+  const [recul, setRecul] = useState(0);
+  const lundiDemande = recul > 0 ? ajouterJours(lundiDe(statut.journee.date), -7 * recul) : null;
+  const passee = useSemainePassee(lundiDemande);
+  const ancienne = recul > 0 ? passee.donnees : null;
+  const levers = ancienne ? ancienne.levers : statut.levers;
+  const couchers = ancienne ? ancienne.couchers : statut.couchers;
   if (!levers && !couchers) return null;
   const fuseau = statut.journee.fuseau;
+  const nav = !passee.possible ? null : (
+    <NavSemaines recul={recul} surRecul={setRecul} peutReculer={ancienne ? ancienne.precedente_consultable : true} charge={passee.charge} sujet="régularité" />
+  );
 
   const partieLevers = levers ? (
     <Journal
@@ -431,7 +444,7 @@ export function CarteRegularite({ statut }: { statut: ReponseStatut }) {
   const titre = (
     <CardTitle className="flex items-center gap-2 text-base">
       <CalendarClock className="text-muted-foreground size-4" /> Régularité
-      <span className="text-muted-foreground text-sm font-normal">· 7 derniers jours</span>
+      <span className="text-muted-foreground text-sm font-normal">· {ancienne ? `semaine du ${formaterDateCourte(ancienne.debut).replace(/^\S+\s/, '')}` : '7 derniers jours'}</span>
     </CardTitle>
   );
 
@@ -439,8 +452,11 @@ export function CarteRegularite({ statut }: { statut: ReponseStatut }) {
   if (!partieLevers || !partieCouchers) {
     return (
       <Card className="gap-4">
-        <CardHeader>{titre}</CardHeader>
-        <CardContent>{partieLevers ?? partieCouchers}</CardContent>
+        <CardHeader>
+          {titre}
+          <CardAction>{nav}</CardAction>
+        </CardHeader>
+        <CardContent className={cn(passee.charge && 'opacity-60')}>{partieLevers ?? partieCouchers}</CardContent>
       </Card>
     );
   }
@@ -448,16 +464,18 @@ export function CarteRegularite({ statut }: { statut: ReponseStatut }) {
   return (
     <Card className="gap-4">
       <Tabs defaultValue="couchers" className="gap-4">
-        <CardHeader className="grid-rows-1 items-center">
+        {/* Au téléphone, le titre a sa ligne : les flèches et les onglets passent dessous. */}
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {titre}
-          <CardAction className="row-span-1 self-center">
+          <div className="flex items-center justify-between gap-2 sm:justify-end">
             <TabsList aria-label="Couchers ou levers">
               <TabsTrigger value="couchers">Couchers</TabsTrigger>
               <TabsTrigger value="levers">Levers</TabsTrigger>
             </TabsList>
-          </CardAction>
+            {nav}
+          </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className={cn(passee.charge && 'opacity-60')}>
           <TabsContent value="couchers">{partieCouchers}</TabsContent>
           <TabsContent value="levers">{partieLevers}</TabsContent>
         </CardContent>

@@ -14,7 +14,7 @@ import { ErreurApi, repondreErreur, requeteInvalide } from './erreurs';
 import { enregistrerAccuse, enregistrerEvenements } from './evenements';
 import { apercuException, enregistrerException } from './exceptions';
 import { jetonTodoist } from './planifie';
-import { planningAppareil, raisonDuBlocage, statut, tachesEligibles } from './planning';
+import { planningAppareil, raisonDuBlocage, semaineDeSommeil, statut, tachesEligibles } from './planning';
 import { ajouterApps, fermerSession, HISTORIQUE_JOURS_MAX, historiqueDesSessions, ouvrirSession, repondreQuestion } from './sessions';
 import { CHEMINS_PUBLICS, pagePublique } from './pages-publiques';
 import { lireCorps } from './validation';
@@ -132,6 +132,9 @@ export function creerApp(deps: Dependances) {
   app.post('/v1/sessions', interfaceOuAppareil, async (c) =>
     c.json({ session: await ouvrirSession(deps, c.env.DB, c.get('jeton'), await lireCorps(c)) }, 201),
   );
+
+  // 13/12 : une semaine close du sommeil et de la régularité (flèches des cartes de la page Sommeil).
+  app.get('/v1/sommeil/semaine', interfaceOuAppareil, async (c) => c.json(await semaineDeSommeil(deps, c.env.DB, c.get('jeton'), c.req.query('debut'))));
 
   // 13/12 : les étiquettes du compte Todoist, pour choisir celle qui suit un engagement au lieu de
   // la taper de mémoire. Lu à la demande (ouverture du formulaire), jamais dans le statut.
