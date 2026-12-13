@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import type { ReponseHistorique, SessionPassee } from '@/api/contrat';
 import { type ErreurFocus, versErreurFocus } from '@/api/erreur';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ErreurAffichee } from '@/composants/ErreurAffichee';
@@ -69,19 +70,37 @@ const couleur = (rang: number) => COULEURS[rang] ?? 'bg-muted-foreground/40';
 
 const fin = (s: SessionPassee, fuseau: string) => (s.fermee_le ? formaterHeure(s.fermee_le, fuseau) : 'en cours');
 
-/** Une session dans le détail d'une tâche : ses heures, ses apps, comment elle a fini, sa raison. */
-function Detail({ session: s, fuseau }: { session: SessionPassee; fuseau: string }) {
+/**
+ * Une session dans le détail d'une tâche : ce que la ligne ne dit pas déjà. Ses heures seulement si
+ * la tâche en a eu plusieurs (sinon la ligne les donne) ; les apps en pastilles ; comment elle a
+ * fini si ce n'est pas une fermeture ordinaire ; sa raison.
+ */
+function Detail({ session: s, fuseau, avecHeures }: { session: SessionPassee; fuseau: string; avecHeures: boolean }) {
   const motif = s.motif_fin && s.motif_fin !== 'fermee' ? FINS[s.motif_fin] : null;
+  const rien = s.apps.length === 0 && !motif && !s.raison && !avecHeures;
   return (
-    <li className="grid gap-0.5">
-      <p className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
-        <span className="text-foreground tabular-nums">
-          {formaterHeure(s.ouverte_le, fuseau)} → {fin(s, fuseau)} · {formaterDuree(s.duree_min)}
-        </span>
-        <span title={s.apps.map((a) => a.nom).join(', ')}>{resumeDesApps(s.apps)}</span>
-        {motif ? <span>· {motif}</span> : null}
-      </p>
+    <li className="grid gap-1.5">
+      {avecHeures ? (
+        <p className="flex items-baseline justify-between gap-3 text-xs tabular-nums">
+          <span className="font-medium">
+            {formaterHeure(s.ouverte_le, fuseau)} → {fin(s, fuseau)}
+          </span>
+          <span className="text-muted-foreground">{formaterDuree(s.duree_min)}</span>
+        </p>
+      ) : null}
       {s.raison ? <p className="text-sm text-pretty">« {s.raison} »</p> : null}
+      {s.apps.length > 0 || motif ? (
+        <p className="flex flex-wrap items-center gap-1.5" title={s.apps.map((a) => a.nom).join(', ')}>
+          {s.apps.slice(0, 4).map((a) => (
+            <Badge key={a.id} variant="secondary" className="font-normal">
+              {a.nom}
+            </Badge>
+          ))}
+          {s.apps.length > 4 ? <span className="text-muted-foreground text-xs">et {s.apps.length - 4} autres</span> : null}
+          {motif ? <span className="text-muted-foreground text-xs">{s.apps.length > 0 ? '· ' : ''}{motif}</span> : null}
+        </p>
+      ) : null}
+      {rien ? <p className="text-muted-foreground text-xs">Rien de plus à dire sur cette session.</p> : null}
     </li>
   );
 }
@@ -99,7 +118,7 @@ function Tache({ tache: t, rang, fuseau }: { tache: TempsParTache; rang: number;
         type="button"
         aria-expanded={ouverte}
         onClick={() => setOuverte((o) => !o)}
-        className="hover:bg-accent/50 focus-visible:ring-ring/50 -mx-2 grid w-[calc(100%+1rem)] grid-cols-[auto_1fr_auto] items-baseline gap-x-2.5 rounded-md px-2 py-2 text-left outline-none focus-visible:ring-[3px]"
+        className={cn("hover:bg-accent/50 focus-visible:bg-accent/50 -mx-2 grid w-[calc(100%+1rem)] grid-cols-[auto_1fr_auto] items-baseline gap-x-2.5 rounded-md px-2 py-2 text-left outline-none", ouverte && "bg-accent/30")}
       >
         <span aria-hidden className={cn('size-2 translate-y-[-1px] self-center rounded-full', couleur(rang))} />
         <span className="min-w-0 truncate text-sm font-medium">{t.nom}</span>
@@ -113,9 +132,9 @@ function Tache({ tache: t, rang, fuseau }: { tache: TempsParTache; rang: number;
         {raison && !ouverte ? <span className="text-muted-foreground col-span-2 col-start-2 truncate text-xs">« {raison} »</span> : null}
       </button>
       {ouverte ? (
-        <ul className="border-border mb-2 ml-[3px] grid gap-2.5 border-l pl-4">
+        <ul className="bg-muted/40 mt-0.5 mb-2 ml-[18px] grid gap-3 rounded-lg px-3 py-2.5 [&>li+li]:border-t [&>li+li]:pt-3">
           {t.sessions.map((s) => (
-            <Detail key={s.id} session={s} fuseau={fuseau} />
+            <Detail key={s.id} session={s} fuseau={fuseau} avecHeures={t.sessions.length > 1} />
           ))}
         </ul>
       ) : null}
