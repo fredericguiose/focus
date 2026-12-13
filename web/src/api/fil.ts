@@ -52,6 +52,7 @@ export interface SessionFil {
   fermee_le?: string | null;
   motif_fin?: string | null;
   question: Question | null;
+  fin_au_plus_tard?: string | null;
   prochaine_question_a?: string | null;
 }
 
@@ -162,6 +163,8 @@ function sessionDepuisFil(s: SessionFil): SessionOuverte {
     domaines: s.domaines ?? [],
     ouverte_le: s.ouverte_le,
     question: s.question,
+    ...(s.type === 'recherche_rapide' ? { type: 'recherche_rapide' as const } : {}),
+    ...(s.fin_au_plus_tard !== undefined ? { fin_au_plus_tard: s.fin_au_plus_tard } : {}),
     ...(s.prochaine_question_a !== undefined ? { prochaine_question_a: s.prochaine_question_a } : {}),
   };
 }

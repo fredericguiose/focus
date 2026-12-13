@@ -126,8 +126,12 @@ export interface Question {
 export interface SessionOuverte {
   id: string;
   appareil: string;
-  /** null pour une session sans tâche (type prévu par l'API, pas ouvert par l'interface). */
+  /** null pour une recherche rapide (12/12) : pas de tâche. */
   tache: { id: string; nom: string } | null;
+  /** Absent d'une API plus ancienne : `travail`. */
+  type?: 'travail' | 'recherche_rapide';
+  /** Instant où elle sera fermée quoi qu'il arrive (fin du quota, plafond, mode qui interdit) ; null : aucun d'ici là. */
+  fin_au_plus_tard?: Instant | null;
   apps: string[];
   domaines: string[];
   ouverte_le: Instant;
@@ -388,7 +392,13 @@ export interface ReponseStatut {
    * Cumul des sessions de la journée et plafond quotidien commun ; `par_app` : apps à plafond
    * propre (02/11 : Claude Code), comptées à part.
    */
-  sessions_du_jour?: { cumul_min: number; plafond_min: number; par_app?: PlafondApp[] };
+  sessions_du_jour?: {
+    cumul_min: number;
+    plafond_min: number;
+    par_app?: PlafondApp[];
+    /** 12/12 : quota du jour de la recherche rapide et ce qui en reste ; absent si la configuration ne la prévoit pas. */
+    recherche_rapide?: { quota_min: number; utilise_min: number; reste_s: number };
+  };
   /** Dernières nuits, de la plus ancienne à la plus récente (optionnel : pas encore renvoyé par l'API réelle). */
   nuits?: NuitPassee[];
   /**
@@ -462,13 +472,16 @@ export interface ReponseTaches {
 }
 
 /** POST /v1/sessions */
-export interface CorpsOuvertureSession {
+export type CorpsOuvertureSession = {
   appareil: string;
-  tache_id: string;
   apps: string[];
   /** Pourquoi on a besoin de ces apps (12/12 : à la place des 10 s d'attente). */
   raison?: string;
-}
+} & (
+  | { tache_id: string; type?: undefined }
+  /** 12/12 : recherche rapide, sans tâche, sur le quota du jour. */
+  | { type: 'recherche_rapide'; tache_id?: undefined }
+);
 
 /** POST /v1/sessions/:id/reponse */
 export interface CorpsReponseQuestion {
@@ -632,7 +645,7 @@ export interface SessionPassee {
   ouverte_le: Instant;
   fermee_le: Instant | null;
   /** Comment elle a fini ; null tant qu'elle est ouverte. */
-  motif_fin: 'fermee' | 'arretee' | 'sans_reponse' | 'tache_terminee' | null;
+  motif_fin: 'fermee' | 'arretee' | 'sans_reponse' | 'tache_terminee' | 'mode_interdit' | 'plafond_atteint' | null;
   /** Pourquoi elle a été ouverte, en ses mots ; null si aucune raison n'a été donnée. */
   raison: string | null;
   duree_min: number;

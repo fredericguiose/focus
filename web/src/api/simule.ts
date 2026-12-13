@@ -198,6 +198,8 @@ export interface OptionsSimulation {
   arrets?: boolean;
   /** Groupes d'apps de départ (défaut : un groupe « Claude »). */
   groupes?: GroupeApps[];
+  /** Recherche rapide (`sessions.recherche_rapide` de la configuration) : quota de 20 min par jour. */
+  rechercheRapide?: boolean;
   /**
    * Règles de nuit du 12/12 (`sommeil.nuit` de la configuration) : le coucher recule encore après le
    * verrou, par pas de 30 min, et on peut renoncer au coucher (mode « −6 h »). Sans l'option : règles
@@ -339,6 +341,11 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
   });
   /** Raison donnée à l'ouverture de chaque session ouverte. */
   const raisons = new Map<string, string>();
+  /** Recherche rapide : quota du jour et secondes déjà consommées par les recherches finies. */
+  const QUOTA_RECHERCHE_S = 20 * 60;
+  let rechercheFinieS = 0;
+  const rechercheUtiliseeS = (t: number) =>
+    rechercheFinieS + sessions.filter((s) => s.session.type === 'recherche_rapide').reduce((total, s) => total + Math.max(0, Math.floor((t - Date.parse(s.session.ouverte_le)) / 1000)), 0);
   /** Groupes d'apps de l'utilisateur (12/12) ; la démonstration part d'un groupe déjà créé. */
   let groupesApps: GroupeApps[] = options.groupes ?? [{ id: 'g_demo_claude', nom: 'Claude', apps: ['claude_ai'], preselection: false }];
   const reponseGroupes = (): ReponseGroupes => ({
@@ -846,6 +853,13 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
 
   /** Fait passer le temps : questions expirées (session fermée), questions à poser. */
   function avancer(t: number) {
+    // Recherche rapide : fermée d'office quand le quota du jour est écoulé.
+    for (const s of sessions.filter((x) => x.session.type === 'recherche_rapide' && x.session.fin_au_plus_tard && Date.parse(x.session.fin_au_plus_tard) <= t)) {
+      const fin = Date.parse(s.session.fin_au_plus_tard!);
+      rechercheFinieS += Math.floor((fin - Date.parse(s.session.ouverte_le)) / 1000);
+      finies.push(passee(s.session, fin, 'plafond_atteint', raisons.get(s.session.id) ?? null));
+      sessions = sessions.filter((x) => x !== s);
+    }
     sessions = sessions.filter((s) => !s.session.question || t < Date.parse(s.session.question.expire_a));
     for (const s of sessions) {
       if (!s.session.question && s.prochaineQuestion !== null && t >= s.prochaineQuestion) {
@@ -1397,6 +1411,9 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
             cumul_min: Math.min(cumulMin + 35, PLAFOND_SESSIONS_MIN),
             plafond_min: PLAFOND_SESSIONS_MIN,
             par_app: [{ app: 'claude_code', nom: 'Claude Code', cumul_min: 70, plafond_min: 180 }],
+            ...(options.rechercheRapide
+              ? { recherche_rapide: { quota_min: QUOTA_RECHERCHE_S / 60, utilise_min: Math.floor(rechercheUtiliseeS(t) / 60), reste_s: Math.max(0, QUOTA_RECHERCHE_S - rechercheUtiliseeS(t)) } }
+              : {}),
           },
           nuits,
           nuits_semaine: nuitsSemaine,
@@ -1446,6 +1463,41 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         const t = maintenant();
         avancer(t);
         const appareil = trouverAppareil(corps.appareil, t);
+        if (corps.type === 'recherche_rapide') {
+          // Comme l'API : sans tâche, sur un PC, une seule à la fois, sur le quota du jour, sans question.
+          if (!options.rechercheRapide) throw new ErreurFocus('recherche_rapide_absente', "La recherche rapide n'est pas prévue par la configuration (sessions.recherche_rapide).", 409);
+          if (appareil.type === 'iphone') throw new ErreurFocus('recherche_rapide_pc', "La recherche rapide s'ouvre sur un PC.", 409);
+          exigerSessionPossible(appareil);
+          if (sessions.some((s) => s.session.type === 'recherche_rapide')) throw new ErreurFocus('recherche_deja_ouverte', 'Une recherche rapide est déjà en cours.', 409);
+          const resteS = QUOTA_RECHERCHE_S - rechercheUtiliseeS(t);
+          if (resteS <= 0) throw new ErreurFocus('quota_epuise', 'Recherche rapide : les 20 min du jour sont utilisées.', 409);
+          const permises = new Set((appareil.apps_bloquees ?? []).map((a) => a.id));
+          if (corps.apps.length === 0 || corps.apps.some((a) => !permises.has(a))) {
+            throw new ErreurFocus('apps_invalides', 'Choisissez au moins une app bloquée sur cet appareil.', 400);
+          }
+          const fournis = (corps.raison ?? '').trim().length;
+          if (fournis < RAISON_SESSION_MIN) {
+            throw new ErreurFocus('raison_requise', `Ouvrir une session demande une raison d'au moins ${RAISON_SESSION_MIN} caractères (${fournis} fournis).`, 400);
+          }
+          compteur += 1;
+          const id = `s_${compteur}`;
+          sessions.push({
+            session: {
+              id,
+              appareil: appareil.appareil,
+              tache: null,
+              type: 'recherche_rapide',
+              apps: [...corps.apps],
+              domaines: domainesDe(appareil.type, corps.apps),
+              ouverte_le: versInstant(t),
+              question: null,
+              fin_au_plus_tard: versInstant(t + resteS * 1000),
+            },
+            prochaineQuestion: null,
+          });
+          raisons.set(id, corps.raison!.trim());
+          return;
+        }
         exigerSessionPossible(appareil);
         const tache = taches.find((x) => x.id === corps.tache_id);
         if (!tache) throw new ErreurFocus('tache_inconnue', 'Tâche introuvable ou déjà terminée.', 404);
@@ -1526,6 +1578,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       servir(() => {
         avancer(maintenant());
         const s = trouverSession(sessionId);
+        if (s.session.type === 'recherche_rapide') rechercheFinieS += Math.max(0, Math.floor((maintenant() - Date.parse(s.session.ouverte_le)) / 1000));
         finies.push(passee(s.session, maintenant(), 'fermee', raisons.get(s.session.id) ?? null));
         sessions = sessions.filter((x) => x !== s);
       }),

@@ -152,13 +152,17 @@ function ChoixApps({
   );
 }
 
-export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
+/**
+ * `recherche` (12/12) : recherche rapide. « Pourquoi tu t'embette tu fais comme quand on ouvre une
+ * session » : la même fenêtre, sans la tâche, sur un PC.
+ */
+export function OuvrirSession({ surTermine, recherche = false }: { surTermine?: () => void; recherche?: boolean }) {
   const { api, rafraichir } = useFocus();
   const statut = useStatut();
   const maintenant = useHeureServeur();
   const fuseau = statut.journee.fuseau;
 
-  const possibles = statut.appareils.filter((a) => a.session_possible);
+  const possibles = statut.appareils.filter((a) => a.session_possible && (!recherche || a.type !== 'iphone'));
   const [appareil, setAppareil] = useState(() => possibles[0]?.appareil ?? '');
   const [taches, setTaches] = useState<TacheSession[] | null>(null);
   const [tacheId, setTacheId] = useState<string>('');
@@ -216,17 +220,18 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
     if (voulues.length > 0) setApps((actuelles) => (actuelles.length === 0 ? voulues : actuelles));
   }, [groupesLus, appsBloquees, mesGroupes]);
   const tache = taches?.find((t) => t.id === tacheId);
-  const choisie = autorisees && tache !== undefined && tacheEligible(tache, maintenant) && apps.length > 0;
+  const choisie = autorisees && apps.length > 0 && (recherche || (tache !== undefined && tacheEligible(tache, maintenant)));
   const longueur = raison.trim().length;
   const pret = choisie && longueur >= raisonMin;
 
   async function envoyer() {
-    if (!tacheId) return;
+    if (!recherche && !tacheId) return;
     setEnvoi(true);
     setErreur(null);
     try {
-      await api.ouvrirSession({ appareil, tache_id: tacheId, apps, raison: raison.trim() });
-      toast.success('Session ouverte', { description: "L'appareil débloque les apps d'ici une minute." });
+      if (recherche) await api.ouvrirSession({ type: 'recherche_rapide', appareil, apps, raison: raison.trim() });
+      else await api.ouvrirSession({ appareil, tache_id: tacheId, apps, raison: raison.trim() });
+      toast.success(recherche ? 'Recherche rapide ouverte' : 'Session ouverte', { description: "L'appareil débloque les apps d'ici une minute." });
       setTacheId('');
       setApps([]);
       setRaison('');
@@ -255,7 +260,7 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
             className="gap-2"
             aria-label="Appareil"
           >
-            {statut.appareils.map((a) => {
+            {statut.appareils.filter((a) => !recherche || a.type !== 'iphone').map((a) => {
               const id = `appareil-${a.appareil}`;
               return (
                 <Label
@@ -284,48 +289,50 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
           {possibles.length === 0 ? <p className="text-avertissement text-xs font-medium">Aucun appareil ne permet une session en ce moment.</p> : null}
         </Section>
 
-        <Section titre="Tâche du jour">
-          {taches === null ? (
-            <div className="grid gap-2">
-              <Skeleton className="h-12" />
-              <Skeleton className="h-12" />
-            </div>
-          ) : taches.length === 0 ? (
-            <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-center text-sm">Aucune tâche du jour.</p>
-          ) : (
-            <ScrollArea className="-mr-3 pr-3 [&>[data-slot=scroll-area-viewport]]:max-h-80">
-            <RadioGroup value={tacheId} onValueChange={setTacheId} className="gap-2">
-              {taches.map((t) => {
-                const eligible = tacheEligible(t, maintenant);
-                const id = `tache-${t.id}`;
-                return (
-                  <Label
-                    key={t.id}
-                    htmlFor={id}
-                    className={cn(
-                      'hover:bg-accent/50 flex items-center gap-3 rounded-lg border px-3 py-3 font-normal transition-colors',
-                      eligible ? 'cursor-pointer' : 'cursor-not-allowed opacity-55',
-                      tacheId === t.id && 'border-primary bg-accent/40',
-                    )}
-                  >
-                    <RadioGroupItem id={id} value={t.id} disabled={!eligible} />
-                    <span className="min-w-0 flex-1 leading-snug">{t.nom}</span>
-                    {eligible ? null : (
-                      <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs">
-                        <Timer className="size-3.5" />
-                        dès {formaterHeure(t.eligible_le, fuseau)}
-                      </span>
-                    )}
-                    <Badge variant="outline" className="shrink-0">
-                      {LIBELLES_PRIORITE[t.priorite]}
-                    </Badge>
-                  </Label>
-                );
-              })}
-            </RadioGroup>
-            </ScrollArea>
-          )}
-        </Section>
+        {recherche ? null : (
+          <Section titre="Tâche du jour">
+            {taches === null ? (
+              <div className="grid gap-2">
+                <Skeleton className="h-12" />
+                <Skeleton className="h-12" />
+              </div>
+            ) : taches.length === 0 ? (
+              <p className="text-muted-foreground rounded-lg border border-dashed p-4 text-center text-sm">Aucune tâche du jour.</p>
+            ) : (
+              <ScrollArea className="-mr-3 pr-3 [&>[data-slot=scroll-area-viewport]]:max-h-80">
+              <RadioGroup value={tacheId} onValueChange={setTacheId} className="gap-2">
+                {taches.map((t) => {
+                  const eligible = tacheEligible(t, maintenant);
+                  const id = `tache-${t.id}`;
+                  return (
+                    <Label
+                      key={t.id}
+                      htmlFor={id}
+                      className={cn(
+                        'hover:bg-accent/50 flex items-center gap-3 rounded-lg border px-3 py-3 font-normal transition-colors',
+                        eligible ? 'cursor-pointer' : 'cursor-not-allowed opacity-55',
+                        tacheId === t.id && 'border-primary bg-accent/40',
+                      )}
+                    >
+                      <RadioGroupItem id={id} value={t.id} disabled={!eligible} />
+                      <span className="min-w-0 flex-1 leading-snug">{t.nom}</span>
+                      {eligible ? null : (
+                        <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs">
+                          <Timer className="size-3.5" />
+                          dès {formaterHeure(t.eligible_le, fuseau)}
+                        </span>
+                      )}
+                      <Badge variant="outline" className="shrink-0">
+                        {LIBELLES_PRIORITE[t.priorite]}
+                      </Badge>
+                    </Label>
+                  );
+                })}
+              </RadioGroup>
+              </ScrollArea>
+            )}
+          </Section>
+        )}
 
         <Section titre="Apps à débloquer">
           {!autorisees ? (
@@ -376,7 +383,7 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
         </div>
       </div>
       <Button size="lg" disabled={!pret || envoi} onClick={() => void envoyer()}>
-        {envoi ? 'Envoi…' : 'Ouvrir la session'}
+        {envoi ? 'Envoi…' : recherche ? 'Démarrer la recherche' : 'Ouvrir la session'}
       </Button>
     </div>
   );

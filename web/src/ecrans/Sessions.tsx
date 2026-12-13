@@ -1,4 +1,4 @@
-import { Hourglass, Layers, Lock, Plus, Timer } from 'lucide-react';
+import { Hourglass, Layers, Lock, Plus, Search, Timer } from 'lucide-react';
 import { useState } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -45,6 +45,20 @@ export function EcranSessions() {
   const maintenant = useHeureServeur();
   const { sessions, sessions_du_jour: cumul } = statut;
   const [ouverture, setOuverture] = useState(false);
+  // 12/12 : recherche rapide, si la configuration la prévoit (quota du jour, sans tâche, sur PC).
+  const [recherche, setRecherche] = useState(false);
+  const quota = cumul?.recherche_rapide;
+  const rechercheEnCours = sessions.some((s) => s.type === 'recherche_rapide');
+  const pcPossible = statut.appareils.some((a) => a.session_possible && a.type !== 'iphone');
+  const motifRecherche = !quota
+    ? null
+    : rechercheEnCours
+      ? 'une recherche rapide est déjà en cours'
+      : quota.reste_s <= 0
+        ? `les ${formaterDuree(quota.quota_min)} du jour sont utilisées`
+        : !pcPossible
+          ? 'aucun PC ne permet une session en ce moment'
+          : null;
   const interdites = motifSessionsInterdites(statut, maintenant);
   const autorisees = interdites === null;
   const restantMin = cumul ? Math.max(0, cumul.plafond_min - cumul.cumul_min) : null;
@@ -55,9 +69,17 @@ export function EcranSessions() {
         titre="Sessions"
         description="Débloquer des apps pour une tâche du jour. Une question vient vérifier que la tâche avance."
         action={
-          <Button onClick={() => setOuverture(true)} disabled={!autorisees}>
-            <Plus /> Ouvrir une session
-          </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {quota ? (
+              <Button variant="outline" onClick={() => setRecherche(true)} disabled={motifRecherche !== null} title={motifRecherche ?? undefined}>
+                <Search /> Recherche rapide
+                <span className="text-muted-foreground tabular-nums">{formaterDuree(Math.floor(quota.reste_s / 60))}</span>
+              </Button>
+            ) : null}
+            <Button onClick={() => setOuverture(true)} disabled={!autorisees}>
+              <Plus /> Ouvrir une session
+            </Button>
+          </div>
         }
       />
 
@@ -131,6 +153,18 @@ export function EcranSessions() {
         description="Choisissez la tâche et les apps à débloquer."
       >
         {ouverture ? <OuvrirSession surTermine={() => setOuverture(false)} /> : null}
+      </FenetreAdaptative>
+      <FenetreAdaptative
+        ouverte={recherche}
+        surChangement={setRecherche}
+        titre="Recherche rapide"
+        description={
+          quota
+            ? `Sans tâche, sur le quota du jour : il reste ${formaterDuree(Math.floor(quota.reste_s / 60))} sur ${formaterDuree(quota.quota_min)}. « J'ai fini » arrête le compteur.`
+            : undefined
+        }
+      >
+        {recherche ? <OuvrirSession recherche surTermine={() => setRecherche(false)} /> : null}
       </FenetreAdaptative>
     </div>
   );

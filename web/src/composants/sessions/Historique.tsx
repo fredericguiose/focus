@@ -18,6 +18,8 @@ const FINS: Record<NonNullable<SessionPassee['motif_fin']>, string> = {
   arretee: 'arrêtée à la question',
   sans_reponse: 'sans réponse à la question',
   tache_terminee: 'tâche terminée',
+  mode_interdit: 'fermée par le mode',
+  plafond_atteint: 'temps du jour écoulé',
 };
 
 /** « Aujourd'hui », « Hier », sinon « mar. 3 nov. ». */

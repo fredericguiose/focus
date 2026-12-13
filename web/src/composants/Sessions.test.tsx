@@ -245,3 +245,57 @@ describe('historique des sessions (12/12)', () => {
     expect(screen.queryByText(/Plafond propre/)).toBeNull();
   });
 });
+
+describe('recherche rapide (12/12)', () => {
+  async function preparer(rechercheRapide = true) {
+    const api = creerApiSimulee({ fuseau: 'Europe/Paris', groupes: [], rechercheRapide });
+    const ouvrir = vi.spyOn(api, 'ouvrirSession');
+    const fermer = vi.spyOn(api, 'fermerSession');
+    await rendreAvecFocus(<EcranSessions />, api);
+    fireEvent.click(bouton('Fermer')); // la question de la session de démonstration
+    await vider();
+    return { ouvrir, fermer };
+  }
+
+  it('sans la clé de configuration : pas de bouton', async () => {
+    await preparer(false);
+    expect(screen.queryByRole('button', { name: /Recherche rapide/ })).toBeNull();
+  });
+
+  it('sans tâche, sur un PC : des apps, une raison, et un compte à rebours jusqu’à « J’ai fini »', async () => {
+    const { ouvrir, fermer } = await preparer();
+    expect(bouton(/Recherche rapide/).textContent).toContain('20 min');
+    fireEvent.click(bouton(/Recherche rapide/));
+    await vider();
+    const fenetre = screen.getByRole('dialog');
+    expect(within(fenetre).getByText(/il reste 20 min sur 20 min/)).toBeTruthy();
+    // La même fenêtre qu'une session, sans la tâche et sans le téléphone.
+    expect(within(fenetre).queryByText('Tâche du jour')).toBeNull();
+    expect(within(fenetre).queryByRole('radio', { name: /^iPhone/ })).toBeNull();
+    const demarrer = () => within(fenetre).getByRole<HTMLButtonElement>('button', { name: 'Démarrer la recherche' });
+    expect(demarrer().disabled).toBe(true);
+    fireEvent.click(within(fenetre).getAllByRole('button', { name: /Choisir/ })[0]!);
+    fireEvent.click(within(fenetre).getByRole('checkbox', { name: 'YouTube' }));
+    fireEvent.change(within(fenetre).getByLabelText('Pourquoi en avez-vous besoin ?'), { target: { value: 'Retrouver la vidéo citée en cours.' } });
+    expect(demarrer().disabled).toBe(false);
+    fireEvent.click(demarrer());
+    await avancer(50);
+    expect(ouvrir).toHaveBeenCalledWith({ type: 'recherche_rapide', appareil: 'pc_linux', apps: ['youtube'], raison: 'Retrouver la vidéo citée en cours.' });
+    await avancer(50);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // La carte : son nom, le temps qui reste, et le bouton qui arrête le compteur.
+    expect(screen.getByText('Recherche rapide', { selector: '[data-slot="card-title"]' })).toBeTruthy();
+    expect(screen.getByTestId('reste-recherche').textContent).toMatch(/^(19 min \d\d s|20 min 00 s)/);
+    // Une seule à la fois : le bouton d'ouverture se grise.
+    expect(bouton(/Recherche rapide/).disabled).toBe(true);
+    await avancer(5 * 60_000);
+    expect(screen.getByTestId('reste-recherche').textContent).toMatch(/^1[45] min/);
+    fireEvent.click(bouton("J'ai fini"));
+    await avancer(100);
+    expect(fermer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('reste-recherche')).toBeNull();
+    // Le reste du quota est gardé pour plus tard.
+    expect(bouton(/Recherche rapide/).textContent).toMatch(/1[45] min/);
+    expect(bouton(/Recherche rapide/).disabled).toBe(false);
+  });
+});

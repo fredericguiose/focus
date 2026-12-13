@@ -1,4 +1,4 @@
-import { AppWindow, Clock, MessageCircleQuestion, Plus, X } from 'lucide-react';
+import { AppWindow, Clock, MessageCircleQuestion, Plus, Timer, X } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -13,7 +13,7 @@ import { useAppsBloquees } from '@/hooks/useAppsBloquees';
 import { useFocus, useHeureServeur, useStatut } from '@/hooks/useFocus';
 import { questionPosee } from '@/lib/attente';
 import { libelleAppareil } from '@/lib/appareils';
-import { formaterDuree, formaterEcart, formaterHeureRelative } from '@/lib/temps';
+import { formaterDuree, formaterEcart, formaterHeureRelative, formaterSecondes } from '@/lib/temps';
 import { ErreurAffichee } from './ErreurAffichee';
 import { QuestionSession } from './QuestionSession';
 
@@ -48,12 +48,15 @@ export function CarteSession({ session }: { session: SessionOuverte }) {
   }
 
   // Une question pas encore posée (posee_a futur) n'est que l'heure de la prochaine.
+  // 12/12 : recherche rapide : pas de tâche ni de question, un temps qui s'écoule jusqu'à « J'ai fini ».
+  const recherche = session.type === 'recherche_rapide';
+  const resteS = session.fin_au_plus_tard ? Math.max(0, (Date.parse(session.fin_au_plus_tard) - maintenant) / 1000) : null;
   const question = session.question && questionPosee(session.question, maintenant) ? session.question : null;
   const prochaineQuestionA = session.question && !question ? session.question.posee_a : session.prochaine_question_a;
   return (
     <Card className="gap-4">
       <CardHeader>
-        <CardTitle className="text-base leading-snug">{session.tache?.nom ?? 'Session sans tâche'}</CardTitle>
+        <CardTitle className="text-base leading-snug">{recherche ? 'Recherche rapide' : (session.tache?.nom ?? 'Session sans tâche')}</CardTitle>
         <CardDescription>
           {appareil ? libelleAppareil(appareil) : 'Appareil inconnu'} · depuis {formaterHeureRelative(session.ouverte_le, fuseau, maintenant)}
         </CardDescription>
@@ -71,7 +74,13 @@ export function CarteSession({ session }: { session: SessionOuverte }) {
             </Badge>
           ))}
         </div>
-        {question ? (
+        {recherche ? (
+          <p className="flex items-baseline gap-2" data-testid="reste-recherche">
+            <Timer className="text-muted-foreground size-4 self-center" />
+            <span className="text-2xl font-semibold tracking-tight tabular-nums">{resteS === null ? '—' : formaterSecondes(resteS)}</span>
+            <span className="text-muted-foreground text-sm">avant la fin du quota du jour</span>
+          </p>
+        ) : question ? (
           <div className="border-avertissement/40 bg-avertissement/10 flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2.5">
             <MessageCircleQuestion className="text-avertissement size-4" />
             <span className="flex-1 text-sm font-medium">Question en attente</span>
@@ -126,9 +135,9 @@ export function CarteSession({ session }: { session: SessionOuverte }) {
           variant="ghost"
           className="text-destructive hover:text-destructive sm:ml-auto"
           disabled={enCours}
-          onClick={() => void agir(() => api.fermerSession(session.id), 'Session fermée')}
+          onClick={() => void agir(() => api.fermerSession(session.id), recherche ? 'Recherche finie : le reste du quota est gardé' : 'Session fermée')}
         >
-          <X /> Fermer la session
+          <X /> {recherche ? "J'ai fini" : 'Fermer la session'}
         </Button>
       </CardFooter>
       {question ? (
