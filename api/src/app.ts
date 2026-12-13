@@ -1,4 +1,5 @@
 import { moisDesEngagements } from './engagements';
+import { choisirIcone } from './preferences';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { gardeAcces, horsHoteApi } from './acces';
 import { enregistrerActivite } from './activite';
@@ -112,6 +113,9 @@ export function creerApp(deps: Dependances) {
 
   app.get('/v1/engagements', ...interfaceSeule, async (c) =>
     c.json(await moisDesEngagements(deps, c.env.DB, c.get('jeton'), c.req.query('mois'))),
+  );
+  app.post('/v1/engagements/icone', ...interfaceSeule, async (c) =>
+    c.json(await choisirIcone(deps, c.env.DB, c.get('jeton'), await lireCorps(c))),
   );
 
   app.get('/v1/blocage', interfaceOuAppareil, async (c) =>

@@ -8,7 +8,7 @@
 import type { Contexte, DateLocale, DemandeException, Exception, FrictionFournie, Journee, PrixException, ReportDuCoucher } from './types';
 import { avancement } from './conditions';
 import { coucherApplique, engagementsDuJour, exceptionsTriees, journee, journeeCourante, nuitDe, reveilLibre, routineDuJour } from './journee';
-import { ajouterJours, dateCourte, ecartJours, ecrireInstant, estDate, estHeure, instantLocal, lireInstant, local, minutesDe } from './temps';
+import { ajouterJours, dateCourte, ecartJours, ecrireInstant, estDate, estHeure, instantLocal, jourSemaine, lireInstant, local, minutesDe } from './temps';
 
 export const RAISON_MIN_CARACTERES = 50;
 /** Préparation maximale d'un engagement ajouté ou décalé (4 h). */
@@ -25,7 +25,7 @@ function duree(minutes: number): string {
   return `${signe}${Math.floor(a / 60)}h${String(a % 60).padStart(2, '0')}`;
 }
 
-const TYPES = ['ajoute', 'retire', 'decale', 'coucher', 'avancer_coucher'];
+const TYPES = ['ajoute', 'retire', 'decale', 'arrete', 'coucher', 'avancer_coucher'];
 
 /** Une demande sans type connu ou sans date valide n'a pas de nuit : c'est une erreur d'appel. */
 function verifierForme(d: DemandeException): void {
@@ -50,6 +50,15 @@ function motifInvalide(contexte: Contexte, d: DemandeException): string | undefi
       if (engagementsDuJour(contexte, d.date).some((e) => e.id === d.libelle)) {
         return `« ${d.libelle.charAt(0).toUpperCase()}${d.libelle.slice(1)} » est déjà prévu le ${dateCourte(d.date)}`;
       }
+      if (d.repete) {
+        // La date de l'ajout est son premier jour dû : c'est elle que le prix juge.
+        if (d.repete.jours.length === 0) return 'répétition sans jour de la semaine';
+        if (!d.repete.jours.includes(jourSemaine(d.date))) return `le ${dateCourte(d.date)} ne fait pas partie des jours de la répétition`;
+        if (d.repete.jusqu !== undefined && (!estDate(d.repete.jusqu) || d.repete.jusqu < d.date)) return 'la répétition finit avant de commencer';
+      }
+      return undefined;
+    case 'arrete':
+      // Jugé par `prixArret` (comme le retrait de la première occurrence), jamais ici.
       return undefined;
     case 'coucher':
       return estHeure(d.heure) ? undefined : 'heure invalide : attendu "HH:MM"';
@@ -270,6 +279,21 @@ function prixMemeJour(contexte: Contexte, d: DemandeException, friction: Frictio
 }
 
 /**
+ * Arrêter une répétition (12/12) se juge comme retirer sa première occurrence à partir de la date
+ * demandée : même raison si l'engagement est obligatoire, même prix sur la nuit qui la précède. Les
+ * occurrences suivantes disparaissent de la même façon ; elles ne sont pas jugées une à une.
+ * Refusé si l'engagement ne se répète pas (ou plus) dans les 7 jours qui suivent la date.
+ */
+function prixArret(contexte: Contexte, d: Extract<DemandeException, { type: 'arrete' }>, friction: FrictionFournie | undefined): PrixException {
+  const jours = Array.from({ length: 7 }, (_, i) => ajouterJours(d.date, i));
+  const premier = jours.find((jour) => engagementsDuJour(contexte, jour).some((e) => e.id === d.engagement && e.repete));
+  const prix = prixException(contexte, { type: 'retire', date: premier ?? d.date, engagement: d.engagement }, friction);
+  if (premier) return prix;
+  const { frictionManquante: _sans, ...reste } = prix;
+  return { ...reste, admissible: false, friction: 'aucune', motifRefus: `« ${d.engagement.charAt(0).toUpperCase()}${d.engagement.slice(1)} » ne se répète pas à partir du ${dateCourte(d.date)}` };
+}
+
+/**
  * Les contrôles sont ordonnés : si le motif de refus porte sur la friction, tout le reste est
  * admissible. Desserrer exige une raison (friction 'raison'), avant comme après l'ouverture ;
  * après, le plafond de sommeil descend au plancher de nuit. Un coucher repoussé après l'ouverture
@@ -282,6 +306,7 @@ export function prixException(contexte: Contexte, demande: DemandeException, fri
   const { sommeil } = contexte.config;
   const t = lireInstant(contexte.maintenant);
   verifierForme(demande);
+  if (demande.type === 'arrete') return prixArret(contexte, demande, friction);
   const memeJour = prixMemeJour(contexte, demande, friction);
   if (memeJour) return memeJour;
   const nuit = nuitDe(demande);

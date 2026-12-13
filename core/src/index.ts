@@ -52,6 +52,6 @@ export {
   tachesFiltrees,
   tachesQuiRetiennent,
 } from './conditions';
-export { etiquettesVerifiees, retraitsDuJour, verifierEngagements } from './verification';
+export { etiquettesVerifiees, repetesDuJour, retraitsDuJour, verifierEngagements } from './verification';
 export { TYPES_DE_MESURE } from './types';
 export type * from './types';

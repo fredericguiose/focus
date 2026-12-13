@@ -169,7 +169,7 @@ export async function rafraichirTodoist(
     ecrireCache(db, utilisateur, CLES_CACHE.suiviDeadlines, faits.suiviDeadlines, maintenant),
     ecrireCache(db, utilisateur, CLES_CACHE.idUtilisateurTodoist, faits.idUtilisateur, maintenant),
   ]);
-  const cochesEcrites = await enregistrerCoches(db, utilisateur, faits.coches, etiquettesVerifiees(config), maintenant);
+  const cochesEcrites = await enregistrerCoches(db, utilisateur, faits.coches, etiquettesVerifiees(config, charge.contexte.exceptions), maintenant);
   charge.contexte.faits.taches = faits.taches;
   charge.contexte.faits.reports = faits.reports;
   if (ecrits[0] || ecrits[1] || cochesEcrites) {

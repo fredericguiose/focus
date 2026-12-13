@@ -37,11 +37,8 @@ export interface Engagement {
   preparationMin?: number;
   /** Obligatoire : le retirer ou le repousser est un desserrage (raison exigée). Facultatif : libre. */
   obligatoire: boolean;
-  /**
-   * Fait vérifié par une mesure de ce type le jour même ; absent = engagement non vérifié.
-   * `etiquette` (type `coche`, 12/12) : seule une tâche cochée qui porte cette étiquette compte.
-   */
-  verification?: { mesure: TypeMesure; etiquette?: string };
+  /** Fait vérifié par une mesure de ce type le jour même ; absent = engagement non vérifié. */
+  verification?: Verification;
 }
 
 export interface App {
@@ -242,9 +239,41 @@ export interface FaitsTodoist {
 
 // ─── Exceptions et sessions ──────────────────────────────────────────────────
 
+/**
+ * Répétition d'un engagement ajouté (12/12) : il est dû chaque semaine ces jours-là, de la date de
+ * l'ajout (son premier jour dû) à `jusqu` inclus, ou sans fin. Elle s'évalue à la lecture : rien
+ * n'est recopié jour par jour.
+ */
+export interface Repetition {
+  jours: JourSemaine[];
+  jusqu?: DateLocale;
+}
+
+/** Ce qui prouve qu'un engagement est fait : une mesure de ce type le jour même (§3.8). */
+export interface Verification {
+  mesure: TypeMesure;
+  /** Type `coche` : seule une tâche cochée qui porte cette étiquette compte. */
+  etiquette?: string;
+}
+
 export type DemandeException =
-  /** `de` (12/12) : ajouté parce que déplacé depuis ce jour (écrit avec le retrait correspondant). */
-  | { type: 'ajoute'; date: DateLocale; libelle: string; heure?: HeureLocale; preparationMin?: number; reveil?: HeureLocale; obligatoire?: boolean; de?: DateLocale }
+  /**
+   * `de` (12/12) : ajouté parce que déplacé depuis ce jour (écrit avec le retrait correspondant).
+   * `repete` (12/12) : l'engagement revient chaque semaine. `verification` (12/12) : sa preuve, pour
+   * un engagement créé hors de la configuration (ex. sans heure, fait quand une tâche est cochée).
+   */
+  | {
+      type: 'ajoute';
+      date: DateLocale;
+      libelle: string;
+      heure?: HeureLocale;
+      preparationMin?: number;
+      reveil?: HeureLocale;
+      obligatoire?: boolean;
+      de?: DateLocale;
+      repete?: Repetition;
+      verification?: Verification;
+    }
   /**
    * `vers` (12/12) : retiré parce que déplacé à ce jour. Écrit par l'API avec l'ajout correspondant,
    * jamais seul : l'engagement n'est alors plus dû le jour d'origine (ce n'est pas un engagement sauté).
@@ -252,6 +281,11 @@ export type DemandeException =
   | { type: 'retire'; date: DateLocale; engagement: string; vers?: DateLocale }
   /** `preparationMin` ne sert que pour un engagement sans heure (défaut : celle de la config, sinon 30). */
   | { type: 'decale'; date: DateLocale; engagement: string; heure: HeureLocale; preparationMin?: number }
+  /**
+   * 12/12 : à partir de `date`, l'engagement répété `engagement` n'est plus dû. Les jours d'avant
+   * gardent leur histoire. Ne touche ni à la routine ni à un ajout d'un seul jour.
+   */
+  | { type: 'arrete'; date: DateLocale; engagement: string }
   | { type: 'coucher'; nuit: DateLocale; heure: HeureLocale }
   | { type: 'avancer_coucher'; nuit: DateLocale; a: Instant };
 
@@ -374,6 +408,10 @@ export interface EngagementPrevu {
   heure: Instant | null;
   obligatoire: boolean;
   origine: 'routine' | 'exception';
+  /** 12/12 : il revient chaque semaine depuis `depuis` (engagement répété créé hors de la configuration). */
+  repete?: Repetition & { depuis: DateLocale };
+  /** 12/12 : sa preuve, quand il la porte lui-même (engagement créé hors de la configuration). */
+  verification?: Verification;
 }
 
 export interface ActionsPc {

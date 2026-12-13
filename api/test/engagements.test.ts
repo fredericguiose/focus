@@ -43,9 +43,28 @@ describe('GET /v1/engagements (mois, page Engagements)', () => {
     expect(jour(r.corps, '2026-11-04').engagements[0]).toMatchObject({ nom: 'Sport', heure: '2026-11-04T05:00:00Z', obligatoire: true, origine: 'routine', verifiable: true });
     expect(jour(r.corps, '2026-11-07').engagements).toEqual([]);
     expect(r.corps.catalogue).toEqual([
-      { id: 'sport', nom: 'Sport', verifiable: true, heure: '06:00', preparation_min: 30 },
-      { id: 'travail', nom: 'Travail', verifiable: false, heure: null, preparation_min: null },
+      { id: 'sport', nom: 'Sport', verifiable: true, heure: '06:00', preparation_min: 30, jours: ['lun', 'mer', 'ven'], suivi: { mesure: 'seance', etiquette: null }, icone: null },
+      { id: 'travail', nom: 'Travail', verifiable: false, heure: null, preparation_min: null, jours: ['lun', 'mar', 'mer', 'jeu', 'ven'], suivi: null, icone: null },
     ]);
+    // Un engagement de la configuration ne s'arrête pas depuis la page : il n'a pas de répétition à lui.
+    expect(jour(r.corps, '2026-11-04').engagements[0]).toMatchObject({ repete: null, suivi: { mesure: 'seance', etiquette: null } });
+  });
+
+  it('icône d’un engagement (12/12) : choisie dans l’interface, rendue avec le mois, retirée par null', async () => {
+    const choisir = (corps: object) => api.post('/v1/engagements/icone', web, corps);
+    expect((await choisir({ engagement: 'sport', icone: 'dumbbell' })).corps).toEqual({ icones: { sport: 'dumbbell' } });
+    expect((await choisir({ engagement: 'travail', icone: 'graduation-cap' })).statut).toBe(200);
+    const r = await api.get('/v1/engagements', web);
+    expect(jour(r.corps, '2026-11-04').engagements.map((e: { id: string; icone?: string | null }) => [e.id, e.icone])).toEqual([
+      ['sport', 'dumbbell'],
+      ['travail', 'graduation-cap'],
+    ]);
+    expect(r.corps.catalogue.map((c: { icone: string | null }) => c.icone)).toEqual(['dumbbell', 'graduation-cap']);
+    expect((await choisir({ engagement: 'sport', icone: null })).corps).toEqual({ icones: { travail: 'graduation-cap' } });
+    // Un nom d'icône : minuscules, chiffres, tirets.
+    expect((await choisir({ engagement: 'sport', icone: '<svg>' })).statut).toBe(400);
+    expect((await choisir({ engagement: 'sport' })).statut).toBe(400);
+    expect((await choisir({ icone: 'dumbbell' })).statut).toBe(400);
   });
 
   it('un engagement retiré reste visible ce jour-là, et un engagement ajouté apparaît', async () => {

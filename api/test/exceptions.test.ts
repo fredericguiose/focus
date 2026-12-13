@@ -105,7 +105,7 @@ describe('exceptions (§3.4)', () => {
   it('valide la forme de la demande (400)', async () => {
     expect((await api.post('/v1/exceptions/prix', web, { type: 'inconnu' })).statut).toBe(400);
     expect((await api.post('/v1/exceptions/prix', web, { type: 'coucher', nuit: '03/11/2026', heure: '22:00' })).statut).toBe(400);
-    expect((await api.post('/v1/exceptions/prix', web, { type: 'ajoute', date: '2026-11-04', libelle: 'x' })).statut).toBe(400);
+    expect((await api.post('/v1/exceptions/prix', web, { type: 'ajoute', date: '2026-11-04', libelle: '   ' })).statut).toBe(400);
     expect((await api.post('/v1/exceptions/prix', web, { type: 'ajoute', date: '2026-11-04', libelle: 'x', heure: '08:00', obligatoire: 'non' })).statut).toBe(400);
     expect((await api.post('/v1/exceptions/prix', web, { type: 'decale', date: '2026-11-04', engagement: 'sport', heure: '07:00', preparation_min: -1 })).statut).toBe(400);
   });

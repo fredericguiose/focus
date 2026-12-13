@@ -14,8 +14,10 @@ import type {
   Exception,
   Journee,
   JourSemaine,
+  Repetition,
   Routine,
   SurchargeEngagement,
+  Verification,
 } from './types';
 import { avancement, bornes, type ConditionHeure } from './conditions';
 import { resoudreExpression, variableDe } from './expressions';
@@ -115,6 +117,10 @@ export interface EngagementDuJour {
   heureMin?: number;
   obligatoire: boolean;
   origine: 'routine' | 'exception';
+  /** Engagement répété (12/12) : sa règle et son premier jour. */
+  repete?: Repetition & { depuis: DateLocale };
+  /** Preuve portée par l'ajout lui-même (12/12). */
+  verification?: Verification;
 }
 
 export function exceptionsTriees(exceptions: Exception[]): Exception[] {
@@ -127,6 +133,21 @@ export function exceptionsTriees(exceptions: Exception[]): Exception[] {
 /** La nuit concernée : celle qui précède le jour d'un engagement. */
 export function nuitDe(demande: DemandeException): DateLocale {
   return 'nuit' in demande ? demande.nuit : ajouterJours(demande.date, -1);
+}
+
+type DemandeDatee = Extract<DemandeException, { date: DateLocale }>;
+
+/**
+ * L'exception s'applique-t-elle au jour D ? Datée : ce jour-là seulement. Un ajout répété (12/12) :
+ * chaque jour de sa règle, de son premier jour à sa fin. Un arrêt : son jour et tous les suivants.
+ */
+export function concerne(d: DemandeException, date: DateLocale): d is DemandeDatee {
+  if (!('date' in d)) return false;
+  if (d.type === 'arrete') return date >= d.date;
+  if (d.type === 'ajoute' && d.repete) {
+    return date >= d.date && (d.repete.jusqu === undefined || date <= d.repete.jusqu) && d.repete.jours.includes(jourSemaine(date));
+  }
+  return d.date === date;
 }
 
 /**
@@ -153,18 +174,25 @@ export function engagementsDuJour(contexte: Contexte, date: DateLocale, auLever 
     });
   });
   for (const { demande: d, creeeLe } of exceptionsTriees(contexte.exceptions)) {
-    if (!('date' in d) || d.date !== date) continue;
+    if (!concerne(d, date)) continue;
     if (auLever && lireInstant(creeeLe) >= borne(liste)) break;
     if (d.type === 'ajoute') {
+      // Un engagement par nom et par jour (12/12) : déjà là (routine, autre ajout), il n'est pas doublé.
+      if (liste.some((e) => e.id === d.libelle)) continue;
       liste.push(sansIndefinis({
         id: d.libelle,
         reveilMin: reveilDe(d),
         heureMin: d.heure !== undefined ? minutesDe(d.heure) : undefined,
         obligatoire: d.obligatoire ?? true,
-        origine: 'exception',
+        origine: 'exception' as const,
+        repete: d.repete && { depuis: d.date, ...d.repete },
+        verification: d.verification,
       }));
     } else if (d.type === 'retire') {
       liste = liste.filter((e) => e.id !== d.engagement);
+    } else if (d.type === 'arrete') {
+      // Seule la répétition s'arrête : la routine et un ajout d'un seul jour ne sont pas touchés.
+      liste = liste.filter((e) => !(e.id === d.engagement && e.repete));
     } else {
       const preparation = d.preparationMin ?? contexte.config.engagements[d.engagement]?.preparationMin ?? PREPARATION_PAR_DEFAUT_MIN;
       liste = liste.map((e) => (e.id === d.engagement ? decaler(e, minutesDe(d.heure), preparation) : e));
@@ -195,6 +223,8 @@ export function engagementsPrevus(contexte: Contexte, date: DateLocale): Engagem
     heure: instant(e.heureMin),
     obligatoire: e.obligatoire,
     origine: e.origine,
+    ...(e.repete ? { repete: e.repete } : {}),
+    ...(e.verification ? { verification: e.verification } : {}),
   }));
 }
 

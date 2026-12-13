@@ -291,10 +291,28 @@ défaut vrai), `retire` (date, engagement), `decale` (date, engagement, nouvelle
 engagement sans heure, `preparation` facultative, défaut celle de la config, sinon 30 min),
 `coucher` (nuit, nouvelle heure de coucher), `avancer_coucher` (nuit, heure = maintenant :
 « je vais dormir »). Retirer ou décaler un engagement absent ce jour-là est refusé.
-- **Ajout sans heure** (12/12) : `ajoute` sans `heure` ni `reveil` est accepté par l'API si le
-  libellé est un engagement de la configuration (il ne fixe pas le réveil, mais sa preuve est due ce
-  jour-là : maths, planning) ; refusé pour un libellé libre. Un engagement ajouté qui porte le nom
-  d'un engagement de la configuration en garde le nom affiché (« Salle », pas « salle »).
+- **Ajout sans heure** (12/12) : `ajoute` sans `heure` ni `reveil` est accepté : l'engagement ne
+  fixe pas le réveil, il est dû dans la journée. C'est sa preuve qui dit s'il est fait : celle de la
+  configuration (maths, planning) ou la sienne (`verification`, ci-dessous) ; sans preuve, il reste
+  « non mesuré ». Un engagement ajouté qui porte le nom d'un engagement de la configuration en
+  garde le nom affiché (« Salle », pas « salle »).
+- **Engagement créé hors de la configuration** (12/12) : un seul modèle d'engagement, qu'il vienne
+  de `focus.yaml` ou de l'interface. L'ajout porte les mêmes champs : `heure` et `preparation`
+  facultatives, `obligatoire`, et `verification: { mesure, etiquette? }`, sous la forme exacte de la
+  configuration (`coche` avec l'étiquette Todoist, ou la mesure d'un connecteur). Refusé (400) pour
+  un engagement de la configuration : sa preuve reste celle de la configuration.
+- **Répétition** (12/12) : `ajoute` avec `repete: { jours: [lun…dim], jusqu? }`. L'engagement est dû
+  chaque semaine ces jours-là, de la date de l'ajout (son premier jour dû : l'API avance la date
+  donnée au premier jour de la règle) à `jusqu` inclus, ou sans fin. La règle s'évalue à la lecture
+  (`concerne`) : rien n'est recopié jour par jour, une ligne en base suffit. Le prix juge le premier
+  jour. Un jour où l'engagement est déjà prévu (routine, autre ajout), il n'est pas doublé. Retirer,
+  décaler ou déplacer une occurrence ne touche pas les autres.
+- **Arrêt** (12/12) : `arrete` (`date`, `engagement`). À partir de `date`, l'engagement répété n'est
+  plus dû ; les jours d'avant gardent leur histoire. Jugé comme le retrait de la première occurrence
+  à partir de la date : une raison si l'engagement est obligatoire. Ne touche ni à la routine ni à
+  un ajout d'un seul jour : un engagement de `focus.yaml` ne s'arrête pas depuis l'interface
+  (« « Sport » ne se répète pas à partir du 4 nov. »). L'API relit ajouts répétés et arrêts quel
+  que soit leur âge (les autres exceptions : 9 jours).
 - **Un engagement par nom et par jour** (12/12) : ajouter un engagement déjà prévu ce jour-là
   (routine ou exception) est refusé, « « Travail » est déjà prévu le 3 nov. ». Une fois retiré, il
   peut revenir. La page Engagements crée un engagement libre avec un nom et une heure ; un nom
@@ -457,6 +475,9 @@ plus ceux qu'une exception `retire` a enlevés ce jour-là) → `{ date, engagem
 3. sinon `saute_declare` si une exception `retire` le concernait ce jour-là ;
 4. sinon `saute_non_declare` si D est passé (date locale de maintenant > D) ;
 5. sinon `a_faire`.
+La preuve d'un engagement est celle de la configuration, à défaut celle que l'ajout porte lui-même
+(12/12, engagement créé hors de la configuration). Un engagement répété retiré un jour compte comme
+un engagement de la routine retiré (`saute_declare`) ; une répétition arrêtée n'est plus due.
 Une mesure `coche` porte ses `etiquettes` : elle ne compte que pour l'engagement qui déclare l'une
 d'elles. L'API les tire du journal Todoist (`item:completed`, étiquettes notées dans l'événement, à
 défaut celles de la tâche connue) et ne garde dans `mesures` (source `todoist`, clé
@@ -510,7 +531,8 @@ désactivé. En local, un seul hôte sert tout. Détails, routes par hôte et mi
 | POST | `/v1/sessions/:id/fermer` | interface, appareil | fermer |
 | POST | `/v1/exceptions/prix` | interface | aperçu, sans rien enregistrer ; `type: deplace` : `prix` et `prix_ajout` (§3.4) |
 | POST | `/v1/exceptions` | interface | enregistrer (mêmes règles) |
-| GET | `/v1/engagements?mois=AAAA-MM` | interface | page Engagements (12/12) : le mois en semaines entières (du lundi qui précède le 1er au dimanche qui suit le dernier jour). Par jour : `modifiable` (faux si passé) et ses engagements `{ id, nom, heure, obligatoire, origine, verifiable, etat, deplace_de }`. `etat` : un statut du §3.8 s'il est vérifiable, sinon `prevu`, `passe` ou `retire`. Un engagement déplacé n'est pas listé à son jour d'origine. `catalogue` : les engagements de la configuration (`heure`, `preparation_min`). Défaut : mois en cours ; 400 si le mois est illisible. |
+| GET | `/v1/engagements?mois=AAAA-MM` | interface | page Engagements (12/12) : le mois en semaines entières (du lundi qui précède le 1er au dimanche qui suit le dernier jour). Par jour : `modifiable` (faux si passé) et ses engagements `{ id, nom, heure, obligatoire, origine, verifiable, etat, deplace_de, repete, suivi, icone }`. `etat` : un statut du §3.8 s'il est vérifiable, sinon `prevu`, `passe` ou `retire`. `repete` : `{ depuis, jours, jusqu }` pour un engagement répété créé hors de la configuration, null sinon ; `suivi` : sa preuve `{ mesure, etiquette }`, null s'il n'en a pas ; `icone` : celle choisie dans l'interface, null sinon. Un engagement déplacé n'est pas listé à son jour d'origine. `catalogue` : les engagements de la configuration (`heure`, `preparation_min`, `jours` de la routine en vigueur, `suivi`, `icone`). Défaut : mois en cours ; 400 si le mois est illisible. |
+| POST | `/v1/engagements/icone` | interface | `{ engagement, icone }` (12/12) : l'icône d'un engagement, nom d'icône de la bibliothèque de l'interface (minuscules, chiffres, tirets) ; `icone: null` rend celle par défaut. Réglage d'affichage (table `preferences`, migration 0009) : le moteur ne le lit pas. |
 | POST | `/v1/config` | config | `{ yaml, commit }` : valide, enregistre une nouvelle version |
 | GET | `/v1/config/version` | tous | version active |
 | GET | `/v1/connecteurs` | interface | état de chaque connecteur (§4.4) ; 404 sur l'hôte API |

@@ -31,6 +31,12 @@ export const CLES_CACHE = {
 
 /** Assez pour recalculer les 7 dernières nuits du statut (jour UTC et jour local peuvent différer d'un). */
 const JOURS_EXCEPTIONS = 9;
+/**
+ * Exceptions qui valent au-delà de leur jour (12/12) : un ajout répété (dû chaque semaine depuis
+ * son premier jour) et un arrêt de répétition (qui vaut pour toute la suite). Elles sont lues quel
+ * que soit leur âge.
+ */
+const DURABLE = `type = 'arrete' OR (type = 'ajoute' AND json_extract(details, '$.repete') IS NOT NULL)`;
 const JOURS_PHOTOS = 7;
 /**
  * Levers mesurés lus : la régularité (fenêtre de 7 jours) et le journal des levers (7 jours, plan
@@ -124,7 +130,7 @@ export async function chargerContexte(db: D1Database, utilisateur: string, maint
     db
       .prepare(
         `SELECT id, details, cree_le, raison, pendant_nuit, nuit_decision FROM exceptions
-         WHERE utilisateur = ? AND annulee_le IS NULL AND jour >= ? ORDER BY cree_le, rowid`,
+         WHERE utilisateur = ? AND annulee_le IS NULL AND (jour >= ? OR ${DURABLE}) ORDER BY cree_le, rowid`,
       )
       .bind(utilisateur, ajouterJours(aujourdhuiUtc, -JOURS_EXCEPTIONS)),
     requeteSommeil(db, utilisateur, `${ajouterJours(aujourdhuiUtc, -JOURS_LEVERS_MESURES - 2)}T00:00:00Z`),
@@ -187,14 +193,17 @@ function versException(l: LigneException): Exception {
   };
 }
 
-/** Exceptions non annulées dont le jour est entre `du` et `au` (inclus) : pour relire une semaine passée. */
+/**
+ * Exceptions non annulées dont le jour est entre `du` et `au` (inclus) : pour relire une période
+ * passée. Les répétitions et les arrêts commencés avant `du` en font partie : ils s'y appliquent.
+ */
 export async function exceptionsEntre(db: D1Database, utilisateur: string, du: DateLocale, au: DateLocale): Promise<Exception[]> {
   const lignes = await db
     .prepare(
       `SELECT id, details, cree_le, raison, pendant_nuit, nuit_decision FROM exceptions
-       WHERE utilisateur = ? AND annulee_le IS NULL AND jour >= ? AND jour <= ? ORDER BY cree_le, rowid`,
+       WHERE utilisateur = ? AND annulee_le IS NULL AND jour <= ? AND (jour >= ? OR ${DURABLE}) ORDER BY cree_le, rowid`,
     )
-    .bind(utilisateur, du, au)
+    .bind(utilisateur, au, du)
     .all<LigneException>();
   return lignes.results.map(versException);
 }

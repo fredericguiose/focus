@@ -105,11 +105,12 @@ describe('ajouter un engagement sans heure (12/12)', () => {
     await installerConfig();
   });
 
-  it('accepté pour un engagement de la configuration, refusé pour un libellé libre', async () => {
+  it('accepté pour un engagement de la configuration comme pour un libellé libre : il est dû dans la journée', async () => {
     const web = await creerJeton('interface', 'web');
     expect((await api.post('/v1/exceptions', web, { type: 'ajoute', date: '2026-11-07', libelle: 'travail' })).statut).toBe(201);
-    const libre = await api.post('/v1/exceptions', web, { type: 'ajoute', date: '2026-11-07', libelle: 'Dentiste' });
-    expect(libre.statut).toBe(400);
-    expect(await nombre()).toBe(1);
+    const libre = await api.post('/v1/exceptions', web, { type: 'ajoute', date: '2026-11-07', libelle: '  Appeler mamie ' });
+    expect(libre.statut).toBe(201);
+    expect(libre.corps.demande).toEqual({ type: 'ajoute', date: '2026-11-07', libelle: 'Appeler mamie' });
+    expect(await nombre()).toBe(2);
   });
 });
