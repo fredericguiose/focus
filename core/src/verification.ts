@@ -96,7 +96,8 @@ export function verifierEngagements(contexte: Contexte, mesures: Mesure[], du: D
       const source = suivi?.[type];
       if (!fait && passe && source) {
         // Rien ne mesurait encore cet engagement ce jour-là : il n'est pas jugé.
-        if (source.depuis === null || date < dateLocale(lireInstant(source.depuis), routine.fuseau)) continue;
+        const depuis = etiquette !== undefined && source.depuisParEtiquette ? (source.depuisParEtiquette[etiquette] ?? null) : source.depuis;
+        if (depuis === null || date < dateLocale(lireInstant(depuis), routine.fuseau)) continue;
       }
       // La source n'a pas synchronisé depuis la fin de ce jour : sa mesure manque peut-être.
       const finDuJour = instantLocal(ajouterJours(date, 1), 0, routine.fuseau);

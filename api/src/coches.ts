@@ -56,17 +56,29 @@ export async function lireMesuresDesEngagements(db: D1Database, utilisateur: str
  * et non « sauté »). Séances : Hevy ; coches : Todoist.
  */
 export async function lireSuiviDesMesures(db: D1Database, utilisateur: string): Promise<SuiviDesMesures> {
-  const [premieres, etats] = await Promise.all([
+  const [premieres, etats, parEtiquette] = await Promise.all([
     db
       .prepare(`SELECT type, MIN(debut) AS depuis FROM mesures WHERE utilisateur = ? AND type IN ('seance', 'coche') GROUP BY type`)
       .bind(utilisateur)
       .all<{ type: 'seance' | 'coche'; depuis: string | null }>(),
     lireCaches(db, utilisateur, [CLES_CACHE.synchroHevy, CLES_CACHE.synchroTodoist]),
+    // 13/12 : chaque étiquette a son propre début de suivi.
+    db
+      .prepare(
+        `SELECT j.value AS etiquette, MIN(m.debut) AS depuis FROM mesures m, json_each(m.details, '$.etiquettes') j
+         WHERE m.utilisateur = ? AND m.type = 'coche' AND json_valid(m.details) GROUP BY j.value`,
+      )
+      .bind(utilisateur)
+      .all<{ etiquette: string; depuis: string }>(),
   ]);
   const depuis = (type: 'seance' | 'coche') => premieres.results.find((l) => l.type === type)?.depuis ?? null;
   const reussie = (cle: string) => (etats[cle] as { reussie_le?: string | null } | undefined)?.reussie_le ?? null;
   return {
     seance: { depuis: depuis('seance'), synchronisee: reussie(CLES_CACHE.synchroHevy) },
-    coche: { depuis: depuis('coche'), synchronisee: reussie(CLES_CACHE.synchroTodoist) },
+    coche: {
+      depuis: depuis('coche'),
+      synchronisee: reussie(CLES_CACHE.synchroTodoist),
+      depuisParEtiquette: Object.fromEntries(parEtiquette.results.map((l) => [l.etiquette, l.depuis])),
+    },
   };
 }

@@ -594,7 +594,20 @@ export type StatutEngagement = 'fait' | 'saute_declare' | 'saute_non_declare' | 
  * elle n'en a jamais donné) et `synchronisee`, sa dernière synchronisation réussie (null : jamais).
  * Sans cela, un jour d'avant le suivi ou un jour de panne se lisait « sauté ».
  */
-export type SuiviDesMesures = Partial<Record<TypeMesure, { depuis: Instant | null; synchronisee: Instant | null }>>;
+export type SuiviDesMesures = Partial<
+  Record<
+    TypeMesure,
+    {
+      depuis: Instant | null;
+      synchronisee: Instant | null;
+      /**
+       * 13/12, type `coche` : première coche connue de chaque étiquette. Une étiquette suivie plus
+       * tôt qu'une autre ne fait pas juger l'autre sur des jours où rien ne la mesurait.
+       */
+      depuisParEtiquette?: Record<string, Instant>;
+    }
+  >
+>;
 
 export interface EngagementVerifie {
   date: DateLocale;

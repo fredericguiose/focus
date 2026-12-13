@@ -128,6 +128,18 @@ describe('verifierEngagements', () => {
       expect(() => lireConfig(remplacer(yaml, 'etiquette: maths }', 'etiquette: maths, avant: "midi" }'))).toThrow(/heure limite attendue/);
     });
 
+    it('13/12 — chaque étiquette a son début de suivi : une autre étiquette suivie plus tôt ne la fait pas juger', () => {
+      // Mercredi 4 : le mardi 3 est passé sans coche « maths ».
+      const jugerAvec = (depuisParEtiquette: Record<string, string>) =>
+        verifierEngagements(contexte('2026-11-04T08:00:00Z', { config }), [], '2026-11-03', '2026-11-03', {
+          coche: { depuis: '2026-11-01T08:00:00Z', synchronisee: '2026-11-04T07:00:00Z', depuisParEtiquette },
+        }).map((e) => e.statut);
+      // « planning » est suivie depuis le 1er, « maths » seulement depuis le 4 : le 3 n'est pas jugé.
+      expect(jugerAvec({ planning: '2026-11-01T08:00:00Z', maths: '2026-11-04T07:30:00Z' })).toEqual([]);
+      expect(jugerAvec({ planning: '2026-11-01T08:00:00Z' })).toEqual([]);
+      expect(jugerAvec({ maths: '2026-11-02T08:00:00Z' })).toEqual(['saute_non_declare']);
+    });
+
     it('la config refuse une coche sans étiquette, et une étiquette sans coche', () => {
       expect(() => lireConfig(remplacer(yaml, '{ mesure: coche, etiquette: maths }', '{ mesure: coche }'))).toThrow(/etiquette va avec mesure: coche/);
       expect(() => lireConfig(remplacer(yaml, '{ mesure: coche, etiquette: maths }', '{ mesure: seance, etiquette: maths }'))).toThrow(/etiquette va avec mesure: coche/);
