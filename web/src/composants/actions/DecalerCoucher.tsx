@@ -315,7 +315,7 @@ function FormulaireOption({ option, decisionDeNuit, surTermine }: { option: Opti
         {option === 'ajoute' ? <ChampsAjout champs={ajout} modifier={(p) => setAjout((c) => ({ ...c, ...p }))} demain={demain} /> : null}
       </fieldset>
 
-      <ApercuPrix prix={prix} calcul={apercu.calcul} fuseau={j.fuseau} maintenantMs={maintenant} frictionValide={friction.valide} />
+      <ApercuPrix prix={prix} calcul={apercu.calcul} fuseau={j.fuseau} />
       <ErreurAffichee erreur={apercu.erreur} />
 
       {afficherFriction ? (

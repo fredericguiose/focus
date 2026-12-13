@@ -58,6 +58,20 @@ export function titreDuGeste(geste: Geste): string {
   }
 }
 
+/** Le bouton qui confirme dit ce qu'il fait. */
+export function verbeDuGeste(geste: Geste): string {
+  switch (geste.type) {
+    case 'retirer':
+      return 'Retirer';
+    case 'changer_heure':
+      return 'Changer l’heure';
+    case 'ajouter':
+      return 'Ajouter';
+    case 'deplacer':
+      return 'Déplacer';
+  }
+}
+
 /** Ce que dit la confirmation une fois le geste enregistré. */
 export function confirmationDuGeste(geste: Geste): string {
   switch (geste.type) {

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { JourDEngagements, ReponseEngagements } from '@/api/contrat';
+import type { DateLocale, JourDEngagements, ReponseEngagements } from '@/api/contrat';
 import { versErreurFocus } from '@/api/erreur';
 import { CalendrierMois, type EngagementGlisse } from '@/composants/engagements/CalendrierMois';
 import { ETATS, LEGENDE } from '@/composants/engagements/etats';
@@ -81,6 +81,10 @@ export function EcranEngagements() {
   const [relecture, setRelecture] = useState(0);
   const [glisse, setGlisse] = useState<EngagementGlisse | null>(null);
   const [geste, setGeste] = useState<Geste | null>(null);
+  // Mois compact : le jour montré en liste, et l'engagement dont on choisit le nouveau jour. Tenus
+  // ici pour survivre au changement de mois (déplacer d'un mois à l'autre) et connaître l'issue du geste.
+  const [jourChoisi, setJourChoisi] = useState<DateLocale | null>(null);
+  const [aDeplacer, setADeplacer] = useState<EngagementGlisse | null>(null);
 
   useEffect(() => {
     // Deux mois demandés coup sur coup : seule la dernière réponse compte.
@@ -99,6 +103,28 @@ export function EcranEngagements() {
       perimee = true;
     };
   }, [api, mois, relecture]);
+
+  // Changer de mois : la liste du mois compact repart du jour par défaut de ce mois.
+  const allerAu = (m: string | undefined) => {
+    setMois(m);
+    setJourChoisi(null);
+  };
+
+  // Hors du mois compact, personne ne choisit de jour : un déplacement entamé ne reste pas en suspens.
+  useEffect(() => {
+    if (!compact) setADeplacer(null);
+  }, [compact]);
+
+  // Échap abandonne le choix du jour (sauf fenêtre de confirmation ouverte : c'est elle qu'il ferme).
+  const choixDuJour = aDeplacer !== null && geste === null;
+  useEffect(() => {
+    if (!choixDuJour) return;
+    const surTouche = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setADeplacer(null);
+    };
+    window.addEventListener('keydown', surTouche);
+    return () => window.removeEventListener('keydown', surTouche);
+  }, [choixDuJour]);
 
   // 6 px avant de glisser : un clic simple ouvre la fiche de l'engagement. Le jour visé est celui
   // sous le pointeur (pointerWithin), pas celui que la pastille recouvre le plus.
@@ -121,14 +147,14 @@ export function EcranEngagements() {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className={cn('text-xl font-semibold tracking-tight', !compact && 'min-w-44')}>{affiche ? titreMois(affiche) : <Skeleton className="h-7 w-40" />}</h2>
         <div className={cn('flex items-center gap-1', compact && 'ml-auto')}>
-          <Button variant="outline" size="icon-sm" aria-label="Mois précédent" disabled={!affiche} onClick={() => affiche && setMois(decalerMois(affiche, -1))}>
+          <Button variant="outline" size="icon-sm" aria-label="Mois précédent" disabled={!affiche} onClick={() => affiche && allerAu(decalerMois(affiche, -1))}>
             <ChevronLeft />
           </Button>
-          <Button variant="outline" size="icon-sm" aria-label="Mois suivant" disabled={!affiche} onClick={() => affiche && setMois(decalerMois(affiche, 1))}>
+          <Button variant="outline" size="icon-sm" aria-label="Mois suivant" disabled={!affiche} onClick={() => affiche && allerAu(decalerMois(affiche, 1))}>
             <ChevronRight />
           </Button>
           {affiche && enCours && affiche !== enCours ? (
-            <Button variant="ghost" size="sm" onClick={() => setMois(undefined)}>
+            <Button variant="ghost" size="sm" onClick={() => allerAu(undefined)}>
               Aujourd’hui
             </Button>
           ) : null}
@@ -146,7 +172,7 @@ export function EcranEngagements() {
         <DndContext sensors={capteurs} collisionDetection={pointerWithin} modifiers={[sousLePointeur]} onDragStart={auDebut} onDragEnd={aLaFin} onDragCancel={() => setGlisse(null)}>
           <div key={reponse.mois} className={cn('animate-in fade-in-0 transition-opacity duration-200', enAttente && 'pointer-events-none opacity-50')}>
             {compact ? (
-              <MoisCompact reponse={reponse} fuseau={fuseau} glisse={glisse} surGeste={setGeste} />
+              <MoisCompact reponse={reponse} fuseau={fuseau} choisi={jourChoisi} surChoix={setJourChoisi} aDeplacer={aDeplacer} surDeplacement={setADeplacer} surGeste={setGeste} />
             ) : (
               <CalendrierMois reponse={reponse} fuseau={fuseau} glisse={glisse} surGeste={setGeste} />
             )}
@@ -175,7 +201,11 @@ export function EcranEngagements() {
         fuseau={fuseau}
         surTermine={(fait) => {
           setGeste(null);
-          if (fait) setRelecture((n) => n + 1);
+          if (!fait) return;
+          setRelecture((n) => n + 1);
+          // Déplacement fait : on montre le jour d'arrivée. Annulé, le choix du jour reste ouvert.
+          if (geste?.type === 'deplacer') setJourChoisi(geste.vers);
+          setADeplacer(null);
         }}
       />
     </div>

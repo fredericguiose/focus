@@ -1,10 +1,12 @@
-import { DndContext } from '@dnd-kit/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ReponseEngagements } from '@/api/contrat';
+import type { DateLocale, ReponseEngagements } from '@/api/contrat';
 import { creerApiSimulee } from '@/api/simule';
+import type { EngagementGlisse } from '@/composants/engagements/CalendrierMois';
 import { MoisCompact } from '@/composants/engagements/MoisCompact';
+import type { Geste } from '@/lib/gestesEngagements';
 import { EcranEngagements } from '@/ecrans/Engagements';
 import { avancer, rendreAvecFocus, vider } from '@/test/rendu';
 
@@ -62,9 +64,14 @@ describe('page Engagements : calendrier du mois', () => {
     await avancer(400);
     const fenetre = within(screen.getByRole('dialog', { name: 'Retirer Sport' }));
     expect(fenetre.getByText('Mercredi 9 décembre')).toBeTruthy();
-    expect(fenetre.getByRole<HTMLButtonElement>('button', { name: 'Valider' }).disabled).toBe(true);
+    // Sans Sport à 06:00, la nuit du mardi au mercredi finit plus tard : c'est elle qui s'affiche.
+    const nuit = within(fenetre.getByRole('region', { name: 'Prix du changement' }));
+    expect(nuit.getByText('Nuit du mardi 8 au mercredi 9')).toBeTruthy();
+    expect(nuit.getAllByText(/plus tard$/)).toHaveLength(2);
+    expect(nuit.getByText('inchangé')).toBeTruthy();
+    expect(fenetre.getByRole<HTMLButtonElement>('button', { name: 'Retirer' }).disabled).toBe(true);
     fireEvent.change(fenetre.getByLabelText(/Raison/), { target: { value: RAISON } });
-    fireEvent.click(fenetre.getByRole('button', { name: 'Valider' }));
+    fireEvent.click(fenetre.getByRole('button', { name: 'Retirer' }));
     await vider();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(jour('mercredi 9 décembre').getByRole('button', { name: 'Sport, retiré à l’avance' })).toBeTruthy();
@@ -76,6 +83,10 @@ describe('page Engagements : calendrier du mois', () => {
     const fiche = within(screen.getByRole('dialog'));
     expect(fiche.getByText('Sauté')).toBeTruthy();
     expect(fiche.queryByRole('button', { name: 'Retirer' })).toBeNull();
+    // Un engagement que rien ne mesure : ni fait ni sauté.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.click(jour('lundi 7 décembre').getByRole('button', { name: 'Travail à 06:30, non mesuré' }));
+    expect(within(screen.getByRole('dialog')).getByText('Non mesuré')).toBeTruthy();
     // Jour passé : pas de bouton d'ajout non plus.
     expect(jour('vendredi 4 décembre').queryByRole('button', { name: /Ajouter un engagement/ })).toBeNull();
   });
@@ -87,7 +98,9 @@ describe('page Engagements : calendrier du mois', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Révisions/ }));
     await avancer(400);
     const fenetre = within(screen.getByRole('dialog', { name: 'Ajouter Révisions' }));
-    fireEvent.click(fenetre.getByRole('button', { name: 'Valider' }));
+    // Sans heure, il ne fixe pas le réveil : une ligne le dit, pas de tableau.
+    expect(fenetre.getByText('Aucun effet sur le coucher ni le lever.')).toBeTruthy();
+    fireEvent.click(fenetre.getByRole('button', { name: 'Ajouter' }));
     await vider();
     expect(jour('dimanche 13 décembre').getByRole('button', { name: 'Révisions, prévu' })).toBeTruthy();
     // Le mercredi a déjà les trois : plus rien à ajouter, donc plus de « + ».
@@ -95,24 +108,50 @@ describe('page Engagements : calendrier du mois', () => {
   });
 });
 
+/** Le mois compact avec l'état que l'écran tient pour lui : jour choisi, engagement à déplacer. */
+function Compact({ reponse, surGeste }: { reponse: ReponseEngagements; surGeste: (g: Geste) => void }) {
+  const [choisi, setChoisi] = useState<DateLocale | null>(null);
+  const [aDeplacer, setADeplacer] = useState<EngagementGlisse | null>(null);
+  return <MoisCompact reponse={reponse} fuseau="Europe/Paris" choisi={choisi} surChoix={setChoisi} aDeplacer={aDeplacer} surDeplacement={setADeplacer} surGeste={surGeste} />;
+}
+
 describe('page Engagements : mois compact (téléphone)', () => {
   it('montre aujourd’hui en liste ; choisir un jour change la liste', async () => {
-    const reponse = await api().engagements();
-    render(
-      <DndContext>
-        <MoisCompact reponse={reponse} fuseau="Europe/Paris" glisse={null} surGeste={() => {}} />
-      </DndContext>,
-    );
+    render(<Compact reponse={await api().engagements()} surGeste={() => {}} />);
     const liste = within(screen.getByRole('region', { name: 'mardi 8 décembre' }));
     expect(liste.getByText('Travail')).toBeTruthy();
     expect(liste.getByText('Prévu · 06:30')).toBeTruthy();
-    expect(liste.getByRole('button', { name: 'Déplacer Travail' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'vendredi 4 décembre' }));
     const passe = within(screen.getByRole('region', { name: 'vendredi 4 décembre' }));
     expect(passe.getByText('Sauté · 06:00')).toBeTruthy();
-    // Jour passé : ni poignée, ni ajout.
-    expect(passe.queryByRole('button', { name: /Déplacer/ })).toBeNull();
+    // Jour passé : pas d'ajout, et la fiche n'offre aucune action.
     expect(passe.queryByRole('button', { name: /Ajouter/ })).toBeNull();
+    fireEvent.click(passe.getByRole('button', { name: /Sport/ }));
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Déplacer' })).toBeNull();
+  });
+
+  it('déplacer : « Déplacer » dans la fiche, puis le nouveau jour dans le calendrier', async () => {
+    const surGeste = vi.fn();
+    render(<Compact reponse={await api().engagements()} surGeste={surGeste} />);
+    fireEvent.click(screen.getByRole('button', { name: 'mercredi 9 décembre' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'mercredi 9 décembre' })).getByRole('button', { name: /Sport/ }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Déplacer' }));
+
+    // La liste laisse la place à la consigne ; seuls les jours qui peuvent recevoir Sport répondent.
+    expect(within(screen.getByRole('region', { name: 'Déplacer Sport' })).getByText(/Touchez son nouveau jour/)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'mercredi 9 décembre' })).toBeNull();
+    const inactif = (nom: string) => screen.getByRole<HTMLButtonElement>('button', { name: nom }).disabled;
+    expect(inactif('vendredi 4 décembre')).toBe(true); // passé
+    expect(inactif('mercredi 9 décembre')).toBe(true); // son jour actuel
+    expect(inactif('vendredi 11 décembre')).toBe(true); // a déjà Sport
+    fireEvent.click(screen.getByRole('button', { name: 'Déplacer Sport au dimanche 13 décembre' }));
+    expect(surGeste).toHaveBeenCalledWith({ type: 'deplacer', de: '2026-12-09', vers: '2026-12-13', engagement: expect.objectContaining({ id: 'sport' }) });
+
+    // Tant que rien n'est validé, le choix reste ouvert ; « Annuler » rend la liste.
+    expect(screen.getByRole('region', { name: 'Déplacer Sport' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    expect(screen.queryByRole('region', { name: 'Déplacer Sport' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'mercredi 9 décembre' })).toBeTruthy();
   });
 });
 

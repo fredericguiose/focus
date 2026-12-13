@@ -181,7 +181,7 @@ describe('« Décaler le coucher » avant l’ouverture : raison seule', () => {
 
     fireEvent.click(within(fenetre).getByLabelText(/Révisions/));
     await avancer(DELAI_APERCU_MS);
-    expect(within(fenetre).getByText('Sans justification')).toBeTruthy();
+    expect(within(fenetre).getByText('Aucun effet sur le coucher ni le lever.')).toBeTruthy();
     expect(within(fenetre).queryByLabelText(/^Raison/)).toBeNull();
     expect(within(fenetre).getByRole<HTMLButtonElement>('button', { name: 'Valider' }).disabled).toBe(false);
   });
@@ -209,10 +209,12 @@ describe('« Décaler le coucher » avant l’ouverture : raison seule', () => {
     saisir('Donner une heure', '05:00');
     await avancer(DELAI_APERCU_MS);
     expect(prix).toHaveBeenLastCalledWith({ demande: { type: 'decale', date: '2026-11-04', engagement: 'revisions', heure: '05:00' } });
-    expect(within(fenetre).getByText('Sans justification')).toBeTruthy();
+    expect(within(fenetre).getByRole('region', { name: 'Prix du changement' })).toBeTruthy();
+    expect(within(fenetre).queryByLabelText(/^Raison/)).toBeNull();
+    expect(within(fenetre).getByRole<HTMLButtonElement>('button', { name: 'Valider' }).disabled).toBe(false);
   });
 
-  it('choisir l’heure de coucher : champ raison sans phrase, « À justifier » en neutre puis enregistrement avec la raison', async () => {
+  it('choisir l’heure de coucher : champ raison sans phrase, raison manquante sans « Refusé », puis enregistrement avec la raison', async () => {
     const { enregistrer } = await rendre(JOURNEE);
     const fenetre = await ouvrirDecaler();
     expect(within(fenetre).getByText(/une raison d'au moins 50 caractères est demandée/)).toBeTruthy();
@@ -221,12 +223,12 @@ describe('« Décaler le coucher » avant l’ouverture : raison seule', () => {
     saisir('Heure de coucher', '22:00');
     await avancer(DELAI_APERCU_MS);
 
+    // La nuit déplacée s'affiche ; tant que seule la raison manque, rien n'est « Refusé ».
     const apercu = within(fenetre).getByRole('region', { name: 'Prix du changement' });
-    expect(within(apercu).getByText('Raison exigée')).toBeTruthy();
-    expect(within(apercu).getByText('À justifier')).toBeTruthy();
+    expect(within(apercu).getByText('Coucher')).toBeTruthy();
+    expect(within(apercu).getByText(/plus tard$/)).toBeTruthy();
     expect(within(apercu).queryByText('Refusé')).toBeNull();
-    expect(within(apercu).queryByText('Sans justification')).toBeNull();
-    expect(within(apercu).getByText("Pour valider, écrivez ci-dessous une raison d'au moins 50 caractères.")).toBeTruthy();
+    expect(within(fenetre).getByLabelText(/^Raison/)).toBeTruthy();
     expect(within(fenetre).queryByText(/une fois par nuit/)).toBeNull();
     expect(within(fenetre).queryByLabelText(/^Recopiez/)).toBeNull();
 
@@ -236,7 +238,6 @@ describe('« Décaler le coucher » avant l’ouverture : raison seule', () => {
     expect(within(fenetre).getByText('49 / 50 caractères')).toBeTruthy();
     expect(valider().disabled).toBe(true);
     saisir(/^Raison/, ` ${'r'.repeat(50)} `);
-    expect(within(apercu).getByText('Accepté')).toBeTruthy();
     expect(valider().disabled).toBe(false);
 
     fireEvent.click(valider());
@@ -255,12 +256,10 @@ describe('« Décaler le coucher » avant l’ouverture : raison seule', () => {
     fireEvent.click(within(fenetre).getByLabelText(/Sport/));
     saisir("Nouvelle heure de l'engagement", '06:30');
     await avancer(DELAI_APERCU_MS);
-    expect(within(fenetre).getByText('Raison exigée')).toBeTruthy();
     expect(within(fenetre).getByLabelText(/^Raison/)).toBeTruthy();
 
     saisir("Nouvelle heure de l'engagement", '05:30');
     await avancer(DELAI_APERCU_MS);
-    expect(within(fenetre).getByText('Sans justification')).toBeTruthy();
     expect(within(fenetre).queryByLabelText(/^Raison/)).toBeNull();
     expect(within(fenetre).getByRole<HTMLButtonElement>('button', { name: 'Valider' }).disabled).toBe(false);
   });

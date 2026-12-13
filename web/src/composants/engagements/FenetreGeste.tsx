@@ -1,27 +1,26 @@
-import { CircleCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import type { EngagementAuCatalogue, PrixException } from '@/api/contrat';
 import { versErreurFocus } from '@/api/erreur';
 import { ApercuPrix } from '@/composants/ApercuPrix';
 import { FenetreAdaptative } from '@/composants/FenetreAdaptative';
-import { Champ } from '@/composants/formulaire';
 import { FrictionNuit } from '@/composants/FrictionNuit';
-import { useFocus, useHeureServeur } from '@/hooks/useFocus';
+import { useFocus } from '@/hooks/useFocus';
 import { validerFriction } from '@/lib/decisionNuit';
-import { type Action, actionDuGeste, avecHeure, confirmationDuGeste, type Geste, heureInitiale, joursDuGeste, titreDuGeste } from '@/lib/gestesEngagements';
-import { formaterDate } from '@/lib/temps';
+import { type Action, actionDuGeste, avecHeure, confirmationDuGeste, type Geste, heureInitiale, joursDuGeste, titreDuGeste, verbeDuGeste } from '@/lib/gestesEngagements';
 
 const DELAI_APERCU_MS = 350;
 
-/** Le changement est recevable et ne touche ni au coucher ni au lever. */
-const sansEffet = (p: PrixException) => (p.admissible || p.frictionManquante === true) && p.coucherAvant === p.coucherApres && p.leverAvant === p.leverApres;
-
-/** Le prix du geste : une nuit, ou deux pour un déplacement (celle du jour quitté, celle du jour d'arrivée). */
+/**
+ * Le prix du geste : une nuit, ou deux pour un déplacement (celle du jour quitté, celle du jour
+ * d'arrivée). `dernier` est le dernier prix reçu, même s'il répond à une saisie précédente : il
+ * reste affiché, estompé, pendant que le nouveau se calcule.
+ */
 function usePrix(action: Action | null) {
   const { api } = useFocus();
   const cle = action ? JSON.stringify(action) : null;
@@ -47,24 +46,23 @@ function usePrix(action: Action | null) {
     };
   }, [api, cle]);
   const aJour = etat.cle === cle;
-  return { prix: aJour ? etat.prix : null, erreur: aJour ? etat.erreur : null, calcul: cle !== null && !aJour };
+  const calcul = cle !== null && !aJour;
+  return { prix: aJour ? etat.prix : null, dernier: calcul ? etat.prix : null, erreur: aJour ? etat.erreur : null, calcul };
 }
 
 function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catalogue: EngagementAuCatalogue[]; fuseau: string; surTermine: (fait: boolean) => void }) {
   const { api, rafraichir } = useFocus();
-  const maintenant = useHeureServeur();
   const [heure, setHeure] = useState(() => heureInitiale(geste, catalogue, fuseau));
   const [raison, setRaison] = useState('');
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
 
   const action = actionDuGeste(geste, heure, catalogue);
-  const { prix, erreur: erreurPrix, calcul } = usePrix(action);
+  const { prix, dernier, erreur: erreurPrix, calcul } = usePrix(action);
   const raisonExigee = prix?.some((p) => p.friction === 'raison') ?? false;
   const friction = validerFriction(raison);
   const recevable = prix !== null && prix.every((p) => p.admissible || p.frictionManquante === true);
   const peutValider = action !== null && recevable && !envoi && (!raisonExigee || friction.valide);
-  const etapes = geste.type === 'deplacer' ? [`Retirer de ${formaterDate(geste.de)}`, `Ajouter ${formaterDate(geste.vers)}`] : [null];
 
   async function valider() {
     if (!action) return;
@@ -87,60 +85,45 @@ function Contenu({ geste, catalogue, fuseau, surTermine }: { geste: Geste; catal
 
   return (
     <form
-      className="grid gap-5"
+      className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         if (peutValider) void valider();
       }}
     >
       {avecHeure(geste) ? (
-        <Champ id="geste-heure" libelle="Heure" aide={geste.type === 'changer_heure' ? undefined : 'Laisser vide : sans heure, il ne fixe pas le réveil.'}>
-          <Input id="geste-heure" type="time" value={heure} onChange={(e) => setHeure(e.target.value)} disabled={envoi} className="w-32" />
-        </Champ>
-      ) : null}
-      {etapes.map((etape, i) => {
-        const p = prix?.[i] ?? null;
-        // Sans effet sur la nuit : une ligne suffit, pas trois cases qui répètent les mêmes heures.
-        if (p && sansEffet(p)) {
-          return (
-            <p key={etape ?? 'seule'} className="bg-muted/40 flex items-start gap-2 rounded-xl border p-3 text-sm">
-              <CircleCheck className="text-succes mt-0.5 size-4 shrink-0" aria-hidden />
-              <span>
-                {etape ? <span className="font-medium">{etape} : </span> : null}
-                {etape ? 'le' : 'Le'} coucher et le lever ne changent pas.
-              </span>
-            </p>
-          );
-        }
-        return (
-          <div key={etape ?? 'seule'} className="grid gap-2">
-            {etape ? <p className="text-sm font-medium">{etape}</p> : null}
-            <ApercuPrix prix={p} calcul={calcul} fuseau={fuseau} maintenantMs={maintenant} frictionValide={friction.valide} />
+        <div className="flex items-center justify-between gap-4">
+          <div className="grid gap-0.5">
+            <Label htmlFor="geste-heure">Heure</Label>
+            {geste.type === 'changer_heure' ? null : <span className="text-muted-foreground text-xs">Vide : sans heure, il ne fixe pas le réveil.</span>}
           </div>
-        );
-      })}
+          <Input id="geste-heure" type="time" value={heure} onChange={(e) => setHeure(e.target.value)} disabled={envoi} className="w-28 shrink-0 tabular-nums" />
+        </div>
+      ) : null}
+      {erreurPrix ? null : <ApercuPrix prix={prix ?? dernier} calcul={calcul} fuseau={fuseau} />}
       {raisonExigee ? <FrictionNuit raison={raison} onRaison={setRaison} desactive={envoi} /> : null}
       {erreur || erreurPrix ? (
         <Alert variant="destructive">
           <AlertDescription>{erreur ?? erreurPrix}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="flex justify-end gap-2">
+      {/* Le bouton dit ce qu'il fait ; au téléphone il vient en premier, sur toute la largeur. */}
+      <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" onClick={() => surTermine(false)} disabled={envoi}>
           Annuler
         </Button>
-        <Button type="submit" disabled={!peutValider}>
-          {envoi ? 'Enregistrement…' : 'Valider'}
+        <Button type="submit" variant={geste.type === 'retirer' ? 'destructive' : 'default'} disabled={!peutValider}>
+          {envoi ? 'Enregistrement…' : verbeDuGeste(geste)}
         </Button>
       </div>
     </form>
   );
 }
 
-/** Confirmation d'un geste de la page Engagements : heure, prix, raison si elle est exigée. */
+/** Confirmation d'un geste de la page Engagements : heure, effet sur la nuit, raison si elle est exigée. */
 export function FenetreGeste({ geste, catalogue, fuseau, surTermine }: { geste: Geste | null; catalogue: EngagementAuCatalogue[]; fuseau: string; surTermine: (fait: boolean) => void }) {
   return (
-    <FenetreAdaptative ouverte={geste !== null} surChangement={(o) => !o && surTermine(false)} titre={geste ? titreDuGeste(geste) : ''} description={geste ? joursDuGeste(geste) : undefined}>
+    <FenetreAdaptative etroite ouverte={geste !== null} surChangement={(o) => !o && surTermine(false)} titre={geste ? titreDuGeste(geste) : ''} description={geste ? joursDuGeste(geste) : undefined}>
       {geste ? <Contenu key={JSON.stringify(geste)} geste={geste} catalogue={catalogue} fuseau={fuseau} surTermine={surTermine} /> : null}
     </FenetreAdaptative>
   );
