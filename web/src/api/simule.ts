@@ -778,6 +778,8 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     const base = { coucherAvant: coucher, coucherApres: coucher, leverAvant: leverSuivant, leverApres: leverSuivant, detteAvantMin: 0, detteApresMin: 0 };
     const refus = (motifRefus: string): PrixException => ({ ...base, admissible: false, motifRefus, friction: 'aucune', resserre: false });
     const a = (minutes: number) => instantLocal(date, versHeure(minutes), fuseau);
+    const doublon = dejaPrevu(demande);
+    if (doublon) return refus(doublon);
     let desserre = false;
     if (demande.type !== 'ajoute') {
       const e = engagementsDuJour(date, exceptions).get(demande.engagement);
@@ -793,11 +795,24 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     return { ...base, admissible: manque === undefined, ...(manque ? { motifRefus: manque, frictionManquante: true } : {}), friction: 'raison', resserre: false };
   }
 
+  /** Comme le moteur : un engagement par nom et par jour, le rajouter est refusé. */
+  function dejaPrevu(demande: DemandeException): string | undefined {
+    if (demande.type !== 'ajoute') return undefined;
+    const present = engagementsDuJour(demande.date, exceptions).get(demande.libelle);
+    return present ? `« ${majuscule(present.nom)} » est déjà prévu le ${dateCourte(demande.date)}` : undefined;
+  }
+
   function calculerPrix(demande: DemandeException, t: number, friction?: CorpsException['friction']): PrixException {
     verifierDemande(demande);
     const duJour = prixDuJour(demande, t, friction);
     if (duJour) return duJour;
     const nuit = nuitDe(demande);
+    const doublon = dejaPrevu(demande);
+    if (doublon) {
+      const coucher = versInstant(coucherApplique(nuit, exceptions));
+      const leverSuivant = versInstant(lever(ajouterJours(nuit, 1), exceptions));
+      return { admissible: false, motifRefus: doublon, friction: 'aucune', resserre: false, coucherAvant: coucher, coucherApres: coucher, leverAvant: leverSuivant, leverApres: leverSuivant, detteAvantMin: 0, detteApresMin: 0 };
+    }
     const apres = [...exceptions, { id: 'essai', demande, creeeLe: versInstant(t), pendantNuit: false }];
     const lendemain = ajouterJours(nuit, 1);
     const coucherAvant = coucherApplique(nuit, exceptions);

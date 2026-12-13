@@ -35,6 +35,8 @@ describe('page Engagements : calendrier du mois', () => {
     const bilan = within(screen.getByLabelText('Engagements tenus ce mois'));
     expect(bilan.getByText('Sport')).toBeTruthy();
     expect(bilan.getByText('2/3')).toBeTruthy();
+    // L'intitulé dit ce que le compte mesure, et sur quelle période.
+    expect(screen.getByText('Tenus en décembre')).toBeTruthy();
   });
 
   it('les flèches changent de mois ; « Aujourd’hui » ramène au mois en cours', async () => {
@@ -94,7 +96,7 @@ describe('page Engagements : calendrier du mois', () => {
   it('le « + » d’un jour propose ce qu’il n’a pas encore, puis l’ajoute', async () => {
     await rendreAvecFocus(<EcranEngagements />, api());
     fireEvent.pointerDown(jour('dimanche 13 décembre').getByRole('button', { name: 'Ajouter un engagement dimanche 13 décembre' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Sport06:00', 'Travail06:30', 'Révisions']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent?.trim())).toEqual(['Sport06:00', 'Travail06:30', 'Révisions', 'Nouvel engagement…']);
     fireEvent.click(screen.getByRole('menuitem', { name: /Révisions/ }));
     await avancer(400);
     const fenetre = within(screen.getByRole('dialog', { name: 'Ajouter Révisions' }));
@@ -103,8 +105,41 @@ describe('page Engagements : calendrier du mois', () => {
     fireEvent.click(fenetre.getByRole('button', { name: 'Ajouter' }));
     await vider();
     expect(jour('dimanche 13 décembre').getByRole('button', { name: 'Révisions, prévu' })).toBeTruthy();
-    // Le mercredi a déjà les trois : plus rien à ajouter, donc plus de « + ».
-    expect(jour('mercredi 9 décembre').queryByRole('button', { name: /Ajouter un engagement/ })).toBeNull();
+  });
+
+  it('nouvel engagement : un nom et une heure ; le jour qui a déjà tout ouvre la création sans menu', async () => {
+    await rendreAvecFocus(<EcranEngagements />, api());
+    // Le mercredi a déjà les trois engagements de la configuration : le « + » va droit à la création.
+    fireEvent.click(jour('mercredi 9 décembre').getByRole('button', { name: 'Ajouter un engagement mercredi 9 décembre' }));
+    expect(screen.queryByRole('menuitem')).toBeNull();
+    const fenetre = within(screen.getByRole('dialog', { name: 'Nouvel engagement' }));
+    expect(fenetre.getByText('Mercredi 9 décembre')).toBeTruthy();
+    const ajouter = () => fenetre.getByRole<HTMLButtonElement>('button', { name: 'Ajouter' });
+    expect(ajouter().disabled).toBe(true);
+    fireEvent.change(fenetre.getByLabelText('Nom'), { target: { value: 'Dentiste' } });
+    expect(ajouter().disabled).toBe(true); // pas encore d'heure
+    fireEvent.change(fenetre.getByLabelText('Heure'), { target: { value: '15:00' } });
+    fireEvent.click(fenetre.getByRole('radio', { name: '45 minutes' }));
+    expect(fenetre.getByText('Réveil à 14:15')).toBeTruthy();
+    await avancer(400);
+    // L'après-midi : ni le coucher ni le lever ne bougent.
+    expect(fenetre.getByText('Aucun effet sur le coucher ni le lever.')).toBeTruthy();
+    fireEvent.click(ajouter());
+    await vider();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(jour('mercredi 9 décembre').getByRole('button', { name: 'Dentiste à 15:00, prévu' })).toBeTruthy();
+  });
+
+  it('nouvel engagement sous un nom déjà prévu ce jour-là : refusé', async () => {
+    await rendreAvecFocus(<EcranEngagements />, api());
+    fireEvent.click(jour('mercredi 9 décembre').getByRole('button', { name: 'Ajouter un engagement mercredi 9 décembre' }));
+    const fenetre = within(screen.getByRole('dialog', { name: 'Nouvel engagement' }));
+    fireEvent.change(fenetre.getByLabelText('Nom'), { target: { value: 'Travail' } });
+    fireEvent.change(fenetre.getByLabelText('Heure'), { target: { value: '15:00' } });
+    await avancer(400);
+    expect(fenetre.getByText('Refusé')).toBeTruthy();
+    expect(fenetre.getByText(/« Travail » est déjà prévu le 9 déc\./)).toBeTruthy();
+    expect(fenetre.getByRole<HTMLButtonElement>('button', { name: 'Ajouter' }).disabled).toBe(true);
   });
 });
 

@@ -45,6 +45,24 @@ describe('exceptions — resserrer', () => {
   });
 });
 
+describe('exceptions — un engagement par nom et par jour (12/12)', () => {
+  const MARDI = '2026-11-03';
+
+  it('ajouter un engagement déjà prévu ce jour-là est refusé ; une fois retiré, il peut revenir', () => {
+    const travail = { type: 'ajoute' as const, date: MARDI, libelle: 'travail', heure: '06:00' };
+    expect(prixException(contexte(AVANT_OUVERTURE), travail)).toMatchObject({ admissible: false, motifRefus: '« Travail » est déjà prévu le 3 nov.' });
+    const retire = exception({ type: 'retire', date: MARDI, engagement: 'travail' }, '2026-11-02T10:00:00Z');
+    expect(prixException({ ...contexte(AVANT_OUVERTURE), exceptions: [retire] }, travail).motifRefus ?? '').not.toContain('déjà prévu');
+  });
+
+  it('le même libellé libre deux fois le même jour : le second est refusé, un autre jour il passe', () => {
+    const dentiste = { type: 'ajoute' as const, date: MARDI, libelle: 'Dentiste', heure: '05:30', preparationMin: 30 };
+    const ctx = { ...contexte(AVANT_OUVERTURE), exceptions: [exception(dentiste, '2026-11-02T10:00:00Z')] };
+    expect(prixException(ctx, dentiste).motifRefus).toBe('« Dentiste » est déjà prévu le 3 nov.');
+    expect(prixException(ctx, { ...dentiste, date: '2026-11-04' }).motifRefus ?? '').not.toContain('déjà prévu');
+  });
+});
+
 describe('exceptions — desserrer avant l\'ouverture', () => {
   it('sans raison : refusé, avec le nombre de caractères fournis', () => {
     const sans = prixException(contexte(AVANT_OUVERTURE), coucher('23:30'));

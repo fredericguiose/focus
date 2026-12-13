@@ -15,25 +15,31 @@ import { Pastille } from '@/composants/engagements/Pastille';
 import { useFocus, useStatut } from '@/hooks/useFocus';
 import { useLargeur } from '@/hooks/useLargeur';
 import { type Geste, gesteAuLacher } from '@/lib/gestesEngagements';
-import { bilanDuMois, decalerMois, titreMois } from '@/lib/moisEngagements';
+import { bilanDuMois, decalerMois, nomDuMois, titreMois } from '@/lib/moisEngagements';
 import { formaterHeure } from '@/lib/temps';
 import { cn } from '@/lib/utils';
 
-/** Par engagement mesuré : jours tenus sur jours dus, ce mois-ci, jusqu'à aujourd'hui. */
+/**
+ * Par engagement suivi (ceux qu'une mesure prouve) : jours tenus sur jours dus, dans le mois
+ * affiché, jusqu'à aujourd'hui. L'intitulé dit la période : sans lui, « 4/5 » se lit sur la semaine.
+ */
 function Bilan({ reponse, sousLeTitre }: { reponse: ReponseEngagements; sousLeTitre: boolean }) {
   const bilans = bilanDuMois(reponse);
   if (bilans.length === 0) return null;
   return (
-    <dl aria-label="Engagements tenus ce mois" className={cn('flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm', sousLeTitre ? 'w-full' : 'ml-auto')}>
-      {bilans.map((b) => (
-        <div key={b.id} className="flex items-baseline gap-1.5">
-          <dt className="text-muted-foreground">{b.nom}</dt>
-          <dd className={cn('font-semibold tabular-nums', b.tenus === b.attendus && 'text-succes')}>
-            {b.tenus}/{b.attendus}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className={cn('flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm', sousLeTitre ? 'w-full' : 'ml-auto')}>
+      <span className="text-muted-foreground">Tenus en {nomDuMois(reponse.mois)}</span>
+      <dl aria-label="Engagements tenus ce mois" className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        {bilans.map((b) => (
+          <div key={b.id} className="flex items-baseline gap-1.5" title={`${b.nom} : fait ${b.tenus} fois sur les ${b.attendus} où il était dû`}>
+            <dt className="font-medium">{b.nom}</dt>
+            <dd className={cn('font-semibold tabular-nums', b.tenus === b.attendus && 'text-succes')}>
+              {b.tenus}/{b.attendus}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

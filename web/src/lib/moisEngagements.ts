@@ -10,6 +10,11 @@ export function decalerMois(mois: string, n: number): string {
 
 const TITRE = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 
+const NOM = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', month: 'long' });
+
+/** « décembre ». */
+export const nomDuMois = (mois: string) => NOM.format(new Date(`${mois}-01T00:00:00Z`));
+
 /** « Décembre 2026 ». */
 export function titreMois(mois: string): string {
   const t = TITRE.format(new Date(`${mois}-01T00:00:00Z`));

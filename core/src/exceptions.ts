@@ -46,6 +46,10 @@ function motifInvalide(contexte: Contexte, d: DemandeException): string | undefi
         return 'heure invalide : attendu "HH:MM"';
       }
       if (d.preparationMin !== undefined && !preparationValide(d.preparationMin)) return PREPARATION_INVALIDE;
+      // Un engagement par nom et par jour (12/12) : le rajouter ferait deux lignes pour le même.
+      if (engagementsDuJour(contexte, d.date).some((e) => e.id === d.libelle)) {
+        return `« ${d.libelle.charAt(0).toUpperCase()}${d.libelle.slice(1)} » est déjà prévu le ${dateCourte(d.date)}`;
+      }
       return undefined;
     case 'coucher':
       return estHeure(d.heure) ? undefined : 'heure invalide : attendu "HH:MM"';

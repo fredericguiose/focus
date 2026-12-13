@@ -68,7 +68,7 @@ function Case({ jour, reponse, fuseau, glisse, surGeste }: { jour: JourDEngageme
         >
           {Number(jour.date.slice(8))}
         </span>
-        {aAjouter.length > 0 ? (
+        {jour.modifiable ? (
           <AjouterAuJour jour={jour} ajoutables={aAjouter} surGeste={surGeste}>
             <Button
               variant="ghost"

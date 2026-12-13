@@ -295,6 +295,10 @@ engagement sans heure, `preparation` facultative, défaut celle de la config, si
   libellé est un engagement de la configuration (il ne fixe pas le réveil, mais sa preuve est due ce
   jour-là : maths, planning) ; refusé pour un libellé libre. Un engagement ajouté qui porte le nom
   d'un engagement de la configuration en garde le nom affiché (« Salle », pas « salle »).
+- **Un engagement par nom et par jour** (12/12) : ajouter un engagement déjà prévu ce jour-là
+  (routine ou exception) est refusé, « « Travail » est déjà prévu le 3 nov. ». Une fois retiré, il
+  peut revenir. La page Engagements crée un engagement libre avec un nom et une heure ; un nom
+  d'engagement de la configuration, quelle que soit la casse, désigne cet engagement.
 - **Déplacement** (12/12) : l'API accepte `type: deplace` (`date`, `vers`, `engagement`, `heure`
   facultative) sur `/v1/exceptions/prix` et `/v1/exceptions`. Ce n'est pas un type du moteur : l'API
   le traduit en deux exceptions liées, `retire` marquée `vers` puis `ajoute` marquée `de`

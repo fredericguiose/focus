@@ -180,7 +180,7 @@ export function MoisCompact({
         <section aria-label={formaterDate(jour.date)} className="grid gap-3">
           <div className="flex min-h-8 items-center justify-between gap-2">
             <h3 className="font-semibold first-letter:uppercase">{formaterDate(jour.date)}</h3>
-            {aAjouter.length > 0 ? (
+            {jour.modifiable ? (
               <AjouterAuJour jour={jour} ajoutables={aAjouter} surGeste={surGeste}>
                 <Button variant="outline" size="sm">
                   <Plus /> Ajouter
