@@ -29,7 +29,11 @@ type Signaler = (chemin: Chemin, message: string) => void;
 const RE_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const RE_DOMAINE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const RE_BUNDLE = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
-const CONDITIONS_SIMPLES = ['toujours', 'planning_fait', 'recap_fait', 'prioritaires_faites', 'aucun_retard'] as const;
+/** Nom de processus ou identifiant d'application : ni espace ni séparateur de chemin. */
+const RE_PROGRAMME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+/** Longueur maximale d'une raison exigée par la nuit (12/12). */
+export const RAISON_NUIT_MAX = 1000;
+const CONDITIONS_SIMPLES = ['toujours', 'planning_fait', 'recap_fait', 'prioritaires_faites', 'aucun_retard', 'sous_plancher'] as const;
 const CONDITIONS_COMPOSEES = ['heure', 'nombre_de_taches', 'tous', 'un_parmi', 'pas'];
 
 // ─── Champs élémentaires ──────────────────────────────────────────────────────
@@ -266,8 +270,9 @@ const schemaApp = z
       .array(z.string().refine((d) => RE_DOMAINE.test(d), { error: 'domaine invalide : attendu un nom d\'hôte en minuscules, sans http:// ni /' }))
       .default([]),
     iphone: z.string().refine((b) => RE_BUNDLE.test(b), { error: 'identifiant iPhone invalide : attendu un identifiant de bundle (ex. com.google.ios.youtube)' }).optional(),
+    programmes: z.array(z.string().refine((p) => RE_PROGRAMME.test(p), { error: 'programme invalide : attendu un nom de processus ou un identifiant Flatpak (ex. com.spotify.Client)' })).min(1).optional(),
   })
-  .refine((a) => a.domaines.length > 0 || a.iphone !== undefined, { error: 'une app doit avoir des domaines et/ou un identifiant iphone' });
+  .refine((a) => a.domaines.length > 0 || a.iphone !== undefined || a.programmes !== undefined, { error: 'une app doit avoir des domaines, un identifiant iphone ou des programmes' });
 
 const schemaAppareil = z.strictObject({
   type: z.enum(['pc_linux', 'pc_windows', 'iphone']),
@@ -279,6 +284,8 @@ const schemaEffets = z.strictObject({
   sauf: listeIds.optional(),
   verrouiller_session: z.boolean().optional(),
   fermer_comptes_hors_travail: z.boolean().optional(),
+  noir_et_blanc: z.boolean().optional(),
+  ferme_programmes: listeIds.min(1).optional(),
 });
 
 const schemaMode = z.strictObject({
@@ -326,6 +333,13 @@ const schemaConfig = z.strictObject({
     lever_plancher: heure,
     endormissement: duree.default(0),
     ecart_lever_max: duree.default(120),
+    nuit: z
+      .strictObject({
+        apres_verrou: z.strictObject({ pas_max: duree, raison_min: entierPositif.max(RAISON_NUIT_MAX), phrase: z.boolean().default(true) }).optional(),
+        sous_plancher: z.strictObject({ raison_min: entierPositif.max(RAISON_NUIT_MAX), phrase: z.boolean().default(true) }).optional(),
+        retirables: listeIds.default([]),
+      })
+      .optional(),
   }),
   reveil_libre: heure,
   engagements: z.record(z.string(), schemaEngagement).default({}),
@@ -439,6 +453,17 @@ function normaliser(b: ConfigBrute): Config {
       leverPlancher: b.sommeil.lever_plancher,
       endormissementMin: b.sommeil.endormissement,
       ecartLeverMaxMin: b.sommeil.ecart_lever_max,
+      ...(b.sommeil.nuit && {
+        nuit: sansIndefinis({
+          apresVerrou: b.sommeil.nuit.apres_verrou && {
+            pasMaxMin: b.sommeil.nuit.apres_verrou.pas_max,
+            raisonMin: b.sommeil.nuit.apres_verrou.raison_min,
+            phrase: b.sommeil.nuit.apres_verrou.phrase,
+          },
+          sousPlancher: b.sommeil.nuit.sous_plancher && { raisonMin: b.sommeil.nuit.sous_plancher.raison_min, phrase: b.sommeil.nuit.sous_plancher.phrase },
+          retirables: b.sommeil.nuit.retirables,
+        }),
+      }),
     },
     reveilLibre: b.reveil_libre,
     engagements: surTout(b.engagements, (e): Engagement =>
@@ -450,7 +475,7 @@ function normaliser(b: ConfigBrute): Config {
         verification: e.verification && sansIndefinis({ mesure: e.verification.mesure as TypeMesure, etiquette: e.verification.etiquette }),
       }),
     ),
-    apps: surTout(b.apps, (a): App => sansIndefinis({ nom: a.nom, domaines: a.domaines, iphone: a.iphone })),
+    apps: surTout(b.apps, (a): App => sansIndefinis({ nom: a.nom, domaines: a.domaines, iphone: a.iphone, programmes: a.programmes })),
     groupes: b.groupes,
     appareils: surTout(b.appareils, (a) => ({ type: a.type, comptesDeTravail: a.comptes_de_travail })),
     modes: surTout(b.modes, (m): Mode =>
@@ -461,6 +486,8 @@ function normaliser(b: ConfigBrute): Config {
           sauf: m.effets.sauf,
           verrouillerSession: m.effets.verrouiller_session,
           fermerComptesHorsTravail: m.effets.fermer_comptes_hors_travail,
+          noirEtBlanc: m.effets.noir_et_blanc,
+          fermeProgrammes: m.effets.ferme_programmes,
         }),
         appareils: m.appareils,
         sessions: m.sessions,
@@ -563,12 +590,33 @@ function verifierIdentifiants(c: Config, signaler: Signaler): void {
   if (c.groupes.tout) signaler(['groupes', 'tout'], '« tout » est réservé (toutes les apps du catalogue)');
 }
 
+/** La condition (ou une de ses branches) lit-elle le mode « sous le plancher » ? */
+function citeSousPlancher(q: Condition): boolean {
+  if (q === 'sous_plancher') return true;
+  if (typeof q !== 'object') return false;
+  if ('tous' in q) return q.tous.some(citeSousPlancher);
+  if ('unParmi' in q) return q.unParmi.some(citeSousPlancher);
+  return 'pas' in q && citeSousPlancher(q.pas);
+}
+
 function verifierSommeil(c: Config, signaler: Signaler): void {
   const s = c.sommeil;
   if (s.cibleMin <= 0) signaler(['sommeil', 'cible'], 'la cible doit être positive');
   if (s.minimumMin > s.cibleMin) signaler(['sommeil', 'minimum'], 'le minimum dépasse la cible');
   if (s.plancherNuitMin > s.minimumMin) signaler(['sommeil', 'plancher_nuit'], 'le plancher de nuit dépasse le minimum');
   if (s.ecartLeverMaxMin <= 0) signaler(['sommeil', 'ecart_lever_max'], "l'écart maximal entre deux levers doit être positif");
+  if (s.nuit?.apresVerrou && s.nuit.apresVerrou.pasMaxMin <= 0) signaler(['sommeil', 'nuit', 'apres_verrou', 'pas_max'], 'le pas doit être positif');
+  s.nuit?.retirables.forEach((id, i) => {
+    if (!c.engagements[id]) signaler(['sommeil', 'nuit', 'retirables', i], inconnu('engagement inconnu', id, Object.keys(c.engagements)));
+  });
+  if (s.nuit?.sousPlancher) {
+    // Sans mode qui le lise, entrer sous le plancher lèverait le verrou sans rien mettre à la place.
+    for (const [nom, r] of Object.entries(c.routines)) {
+      if (!r.modes.some((m) => c.modes[m] && citeSousPlancher(c.modes[m].quand))) {
+        signaler(['routines', nom, 'modes'], 'sommeil.nuit.sous_plancher est posé : la routine doit lister, avant le verrou de nuit, un mode dont « quand » cite sous_plancher');
+      }
+    }
+  }
   const plancher = minutesDe(s.leverPlancher);
   if (plancher > minutesDe(c.reveilLibre)) {
     signaler(['sommeil', 'lever_plancher'], `après reveil_libre (${c.reveilLibre})`);
@@ -626,6 +674,14 @@ function verifierMode(c: Config, nom: string, mode: Mode, signaler: Signaler): v
   });
   if (Array.isArray(mode.effets.bloque)) verifierCibles(c, mode.effets.bloque, [...ici, 'effets', 'bloque'], signaler);
   if (mode.effets.sauf) verifierCibles(c, mode.effets.sauf, [...ici, 'effets', 'sauf'], signaler);
+  if (mode.effets.fermeProgrammes) {
+    const chemin = [...ici, 'effets', 'ferme_programmes'];
+    verifierCibles(c, mode.effets.fermeProgrammes, chemin, signaler);
+    mode.effets.fermeProgrammes.forEach((id, i) => {
+      const apps = c.groupes[id] ?? (c.apps[id] ? [id] : []);
+      if (apps.length > 0 && !apps.some((a) => c.apps[a]?.programmes?.length)) signaler([...chemin, i], `« ${id} » n'a aucun programme à fermer (apps.<app>.programmes)`);
+    });
+  }
   for (const [p, valeur] of Object.entries(mode.parametres ?? {})) {
     verifierParametre(p, valeur, [...ici, 'parametres', p], signaler);
   }
@@ -778,6 +834,7 @@ const CLES_CONNUES = [
   'ecart_lever_max', 'reveil_libre',
   'engagements', 'heure', 'preparation', 'reveil', 'obligatoire', 'apps', 'nom', 'domaines', 'iphone',
   'groupes', 'appareils', 'type', 'comptes_de_travail', 'modes', 'quand', 'effets', 'bloque', 'sauf',
+  'programmes', 'noir_et_blanc', 'ferme_programmes', 'nuit', 'apres_verrou', 'sous_plancher', 'pas_max', 'phrase', 'retirables',
   'verrouiller_session', 'fermer_comptes_hors_travail', 'sessions', 'parametres', 'routines', 'fuseau', 'jours',
   'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim', 'conditions_en_plus', 'surcharges', 'retirer', 'routine_par_defaut',
   'calendrier', 'routine', 'du', 'au', 'todoist', 'etiquette_planning', 'etiquette_recap', 'recap_tolerance_jours',

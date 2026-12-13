@@ -491,14 +491,28 @@ export function coucherPrevu(contexte: Contexte, date: DateLocale): number {
 
 function exceptionsDeNuit(contexte: Contexte, nuit: DateLocale): Exception[] {
   return exceptionsTriees(contexte.exceptions).filter(
-    (e) => (e.demande.type === 'coucher' || e.demande.type === 'avancer_coucher') && e.demande.nuit === nuit,
+    (e) => (e.demande.type === 'coucher' || e.demande.type === 'avancer_coucher' || e.demande.type === 'sous_plancher') && e.demande.nuit === nuit,
   );
 }
 
-/** Les exceptions de coucher donnent une heure absolue : la dernière créée l'emporte. */
+/**
+ * 12/12 : la nuit est en mode « sous le plancher » si sa dernière exception de nuit est
+ * `sous_plancher` (« Je vais dormir » ou un coucher redonné ensuite y mettent fin). Renvoie
+ * l'instant de l'entrée, ou undefined.
+ */
+export function sousPlancherDepuis(contexte: Contexte, nuit: DateLocale): Instant | undefined {
+  const derniere = exceptionsDeNuit(contexte, nuit).at(-1);
+  return derniere?.demande.type === 'sous_plancher' ? derniere.creeeLe : undefined;
+}
+
+/**
+ * Les exceptions de coucher donnent une heure absolue : la dernière créée l'emporte. En mode
+ * « sous le plancher » (12/12), plus de coucher : la nuit ne commence pas avant le lever suivant.
+ */
 export function coucherApplique(contexte: Contexte, nuit: DateLocale): number {
   const derniere = exceptionsDeNuit(contexte, nuit).at(-1)?.demande;
   if (!derniere) return coucherPrevu(contexte, nuit);
+  if (derniere.type === 'sous_plancher') return lever(contexte, ajouterJours(nuit, 1));
   if (derniere.type === 'avancer_coucher') return lireInstant(derniere.a);
   if (derniere.type !== 'coucher') throw new Error('exception de coucher attendue');
   const { routine } = routineDuJour(contexte.config, nuit);
@@ -597,8 +611,9 @@ export function sommeilDuJour(contexte: Contexte, date: DateLocale): SommeilDuJo
     fuseau: routineDuJour(config, date).routine.fuseau,
     lever: ecrireInstant(lever(contexte, date)),
     coucherApplique: ecrireInstant(coucher),
-    // Dette prévue : comptée sur le lever prévu (le plan), endormissement déduit.
-    detteNuitMin: config.sommeil.cibleMin - ((leverPrevu(contexte, ajouterJours(date, 1)) - coucher) / MINUTE - reglagesDuLever(config).endormissementMin),
+    // Dette prévue : comptée sur le lever prévu (le plan), endormissement déduit. Jamais plus
+    // qu'une nuit entière (12/12 : sans coucher, le sommeil prévu est nul, pas négatif).
+    detteNuitMin: config.sommeil.cibleMin - Math.max(0, (leverPrevu(contexte, ajouterJours(date, 1)) - coucher) / MINUTE - reglagesDuLever(config).endormissementMin),
   };
 }
 
@@ -615,6 +630,10 @@ export function journee(contexte: Contexte, date: DateLocale): Journee {
     ouverture: sommeil.coucherApplique,
     prixDuReportMin: prixDuReport(config, contexte.faits, date, routine.fuseau),
     decisionDeNuitPrise: contexte.exceptions.some((e) => e.pendantNuit && (e.nuitDecision ?? nuitDe(e.demande)) === date),
+    ...(() => {
+      const depuis = sousPlancherDepuis(contexte, date);
+      return depuis === undefined ? {} : { sousPlancherDepuis: depuis };
+    })(),
   };
   return { ...base, ouverture: ecrireInstant(ouverture(contexte, base)) };
 }

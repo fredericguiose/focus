@@ -189,6 +189,7 @@ export function bornes(h: ConditionHeure, env: Environnement): { apres?: number;
 
 /** Tous les instants où une condition d'heure peut basculer (points de rupture du planning). */
 export function instantsDeBascule(condition: Condition, env: Environnement): number[] {
+  if (condition === 'sous_plancher') return env.journee.sousPlancherDepuis === undefined ? [] : [lireInstant(env.journee.sousPlancherDepuis)];
   if (typeof condition === 'string') return [];
   if ('heure' in condition) {
     const b = bornes(condition.heure, env);
@@ -235,6 +236,13 @@ export function juger(condition: Condition, env: Environnement): Jugement {
     );
   }
   if (condition === 'aucun_retard') return compte(retardsRestants(faits, jour).length, 'retards soldés', 'retards restants');
+  if (condition === 'sous_plancher') {
+    // Vrai à partir de l'entrée dans le mode : les heures d'avant gardent leur mode (parcours du jour).
+    const depuis = env.journee.sousPlancherDepuis;
+    return depuis !== undefined && env.instant >= lireInstant(depuis)
+      ? { vrai: true, pourquoi: 'plus de coucher cette nuit (mode sous le plancher)' }
+      : { vrai: false, pourquoi: 'coucher maintenu' };
+  }
   if ('heure' in condition) return jugerHeure(condition.heure, env);
   if ('nombreDeTaches' in condition) {
     const { filtre, auPlus } = condition.nombreDeTaches;

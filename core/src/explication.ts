@@ -37,6 +37,7 @@ export const NOMS_DES_MODES: Record<string, string> = {
   MORNING_LOCK: 'Journée verrouillée',
   EVENING_FREE: 'Soirée libre',
   WORK: 'Travail',
+  SHORT_NIGHT: 'Nuit sans coucher',
 };
 
 /** Condition jugée, avec ce qu'il faut pour raisonner sur la sortie. */
@@ -230,6 +231,24 @@ function feuille(condition: Condition, env: Environnement, nie: boolean): Feuill
       detail: `${pluriel(n, 'restante')} (en retard à minuit)`,
     }, nie);
   }
+  if (condition === 'sous_plancher') {
+    // 12/12 : ni une heure ni une tâche. On y entre par une décision payée, on en sort par
+    // « Je vais dormir » : `chemin` ne le propose jamais comme une issue.
+    const depuis = env.journee.sousPlancherDepuis;
+    const vraie = depuis !== undefined && env.instant >= lireInstant(depuis);
+    return {
+      type: 'sous_plancher',
+      libelle: 'Plus de coucher cette nuit',
+      vraie: vraie !== nie,
+      detail: null,
+      aPositif: null,
+      a: null,
+      finA: null,
+      nie,
+      present: 'le coucher de cette nuit est levé',
+      futur: 'le coucher de cette nuit sera levé',
+    };
+  }
   if ('heure' in condition) return feuilleHeure(condition.heure, env, nie);
   if ('nombreDeTaches' in condition) {
     const { filtre, auPlus } = condition.nombreDeTaches;
@@ -349,7 +368,7 @@ function chemin(fausses: Feuille[], t: number): Chemin | null {
     if (f.type === 'heure') {
       if (f.a === null || f.a <= t) return null;
       heure = Math.max(heure ?? f.a, f.a);
-    } else if (f.type === 'toujours' || f.nie) {
+    } else if (f.type === 'toujours' || f.type === 'sous_plancher' || f.nie) {
       return null;
     } else {
       actions.push(f);
@@ -378,8 +397,9 @@ function cheminsHors(m: ModeInterne, t: number): Chemin[] {
 }
 
 function texteCertain(t: number, journee: Journee, env: Environnement): string {
-  if (t === lireInstant(journee.coucherApplique)) return `au coucher, ${heure(t, env)}`;
+  // Le lever d'abord : sans coucher (mode sous le plancher), les deux instants se confondent.
   if (t === lireInstant(journee.leverSuivant)) return `au lever, ${heure(t, env)}`;
+  if (t === lireInstant(journee.coucherApplique)) return `au coucher, ${heure(t, env)}`;
   return `à ${heure(t, env)}`;
 }
 
@@ -407,6 +427,10 @@ export function sortie(contexte: Contexte, appareil: string): SortieMode {
     ...chemins.filter((c) => c.actions.length === 0 && c.heure !== null).map((c) => c.heure!),
   );
   const incertain = chemins.find((c) => c.actions.length > 0 && (c.heure === null || c.heure < certain));
+  // 12/12 : sans coucher, le mode ne tombe qu'au lever, sauf à aller dormir avant.
+  if (journee.sousPlancherDepuis !== undefined && t >= lireInstant(journee.sousPlancherDepuis) && !incertain && certain === lireInstant(journee.leverSuivant)) {
+    return { texte: 'dès que « Je vais dormir » est validé', certaine: false, auPlusTard: ecrireInstant(certain) };
+  }
   return incertain
     ? { texte: texteIncertain(incertain, t, env), certaine: false, auPlusTard: ecrireInstant(certain) }
     : { texte: texteCertain(certain, journee, env), certaine: true, auPlusTard: ecrireInstant(certain) };

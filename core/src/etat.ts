@@ -71,6 +71,7 @@ export function actionsDuMode(config: Config, mode: string, appareil: string): A
     const ids = (apps: typeof bloquees) => apps.flatMap((a) => (a.iphone ? [a.iphone] : []));
     return { bloquer_apps: triesSansDoublon(ids(bloquees), new Set(ids(protegees))) };
   }
+  const programmes = triesSansDoublon([...appsCiblees(config, effets.fermeProgrammes)].flatMap((a) => config.apps[a]!.programmes ?? []), new Set());
   return {
     bloquer_domaines: triesSansDoublon(
       bloquees.flatMap((a) => a.domaines),
@@ -78,6 +79,9 @@ export function actionsDuMode(config: Config, mode: string, appareil: string): A
     ),
     verrouiller_session: effets.verrouillerSession ?? false,
     fermer_comptes_hors_travail: effets.fermerComptesHorsTravail ?? false,
+    // 12/12 : présents seulement quand le mode les demande.
+    ...(effets.noirEtBlanc ? { noir_et_blanc: true as const } : {}),
+    ...(programmes.length > 0 ? { fermer_programmes: programmes } : {}),
   };
 }
 

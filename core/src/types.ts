@@ -24,6 +24,30 @@ export interface ConfigSommeil {
   endormissementMin: number;
   /** Écart maximal entre les levers de deux jours d'une même fenêtre de 7 jours (défaut 2 h). */
   ecartLeverMaxMin: number;
+  /**
+   * 12/12, facultatif : ce que la nuit permet une fois le verrou posé. Absent (toute config d'avant
+   * le 12/12) : une nuit commencée ne se rouvre plus et rien ne descend sous le plancher.
+   */
+  nuit?: ConfigNuit;
+}
+
+/** Friction plus forte qu'une raison de 50 caractères : raison plus longue, phrase à recopier. */
+export interface FrictionForte {
+  raisonMin: number;
+  /** Vrai : recopier la phrase qui dit ce que la décision coûte (heure, sommeil qui reste). */
+  phrase: boolean;
+}
+
+export interface ConfigNuit {
+  /** Reculer le coucher une fois le verrou posé, de `pasMaxMin` au plus à chaque fois. Absent : interdit. */
+  apresVerrou?: FrictionForte & { pasMaxMin: number };
+  /** Mode « sous le plancher » (dit « −6 h ») : plus de coucher imposé cette nuit. Absent : interdit. */
+  sousPlancher?: FrictionForte;
+  /**
+   * Engagements du lendemain proposés au retrait avant de descendre sous le plancher, en plus des
+   * facultatifs (« certains engagements sont obligatoires comme les cours » : ceux-là n'y sont pas).
+   */
+  retirables: string[];
 }
 
 /** Types de mesure que les sources (adaptateurs de l'API) rangent dans `mesures`. */
@@ -45,6 +69,11 @@ export interface App {
   nom: string;
   domaines: string[];
   iphone?: string;
+  /**
+   * 12/12 : programmes de l'app sur PC (nom du processus, ou identifiant Flatpak comme
+   * `com.spotify.Client`), fermés par l'effet `ferme_programmes` d'un mode.
+   */
+  programmes?: string[];
 }
 
 export interface Appareil {
@@ -58,6 +87,8 @@ export type Condition =
   | 'recap_fait'
   | 'prioritaires_faites'
   | 'aucun_retard'
+  /** 12/12 : la nuit en cours est en mode « sous le plancher » (exception `sous_plancher`), depuis son entrée. */
+  | 'sous_plancher'
   | { heure: { apres?: string; avant?: string; decalePar?: 'prix_du_report'; prorata?: Prorata } }
   | { nombreDeTaches: { filtre: FiltreTaches; auPlus: number } }
   | { tous: Condition[] }
@@ -90,6 +121,10 @@ export interface Effets {
   sauf?: string[];
   verrouillerSession?: boolean;
   fermerComptesHorsTravail?: boolean;
+  /** 12/12 : écran du PC en noir et blanc tant que le mode dure. */
+  noirEtBlanc?: boolean;
+  /** 12/12 : apps (ou groupes) dont les programmes sont fermés sur PC tant que le mode dure. */
+  fermeProgrammes?: string[];
 }
 
 export interface Mode {
@@ -287,7 +322,12 @@ export type DemandeException =
    */
   | { type: 'arrete'; date: DateLocale; engagement: string }
   | { type: 'coucher'; nuit: DateLocale; heure: HeureLocale }
-  | { type: 'avancer_coucher'; nuit: DateLocale; a: Instant };
+  | { type: 'avancer_coucher'; nuit: DateLocale; a: Instant }
+  /**
+   * 12/12 : mode « sous le plancher » (« −6 h ») : plus de coucher imposé la nuit `nuit`, de la
+   * création de l'exception jusqu'à « Je vais dormir » (ou un coucher redonné), au plus tard au lever.
+   */
+  | { type: 'sous_plancher'; nuit: DateLocale };
 
 export interface Exception {
   id: string;
@@ -306,13 +346,41 @@ export interface Exception {
 
 export interface FrictionFournie {
   raison?: string;
+  /** 12/12 : la phrase recopiée (frictions `verrou` et `sous_plancher`). */
+  phrase?: string;
+}
+
+/** 12/12 : un engagement du lendemain qu'on peut retirer pour dormir plus, au lieu de passer sous le plancher. */
+export interface RetraitPropose {
+  date: DateLocale;
+  engagement: string;
+  nom: string;
+  /** Lever du lendemain une fois l'engagement retiré, et sommeil gagné. */
+  leverApres: Instant;
+  gainMin: number;
+  /** Vrai : le retirer demande une raison (engagement obligatoire). */
+  raisonExigee: boolean;
 }
 
 export interface PrixException {
   admissible: boolean;
   motifRefus?: string;
-  /** 'raison' : tout desserrage d'un engagement obligatoire ou du coucher (02/12 : plus de phrase). */
-  friction: 'aucune' | 'raison';
+  /**
+   * 'raison' : tout desserrage d'un engagement obligatoire ou du coucher (02/12 : plus de phrase).
+   * 12/12 : 'verrou' (coucher reculé après le verrou) et 'sous_plancher' (entrée dans le mode) :
+   * raison de `raisonMin` caractères et, si `phraseAttendue` est donnée, cette phrase recopiée.
+   */
+  friction: 'aucune' | 'raison' | 'verrou' | 'sous_plancher';
+  /** Longueur de raison exigée (absent : les 50 caractères habituels). */
+  raisonMin?: number;
+  /** Phrase à recopier, comparée sans casse, accents ni ponctuation. */
+  phraseAttendue?: string;
+  /** 12/12 : après le verrou, heure la plus tardive qu'un seul report peut donner (maintenant + pas). */
+  coucherAuPlusTard?: Instant;
+  /** 12/12 : refusé pour cause de sommeil trop court, ou entrée sous le plancher : ce qu'on peut retirer demain. */
+  retirables?: RetraitPropose[];
+  /** 12/12 : refusé pour cause de sommeil trop court, alors que le mode sous le plancher peut être demandé. */
+  sousPlancherPossible?: boolean;
   /** Vrai si seule la friction manque : tout le reste est admissible. */
   frictionManquante?: boolean;
   /**
@@ -349,6 +417,8 @@ export interface ReportDuCoucher {
   avant: Instant;
   apres: Instant;
   raison: string | null;
+  /** 12/12 : le coucher a été levé pour la nuit (mode sous le plancher) : `apres` est le lever. */
+  sansCoucher?: true;
 }
 
 // ─── Contexte et résultats ───────────────────────────────────────────────────
@@ -381,6 +451,11 @@ export interface Journee {
   prixDuReportMin: number;
   detteNuitMin: number;
   decisionDeNuitPrise: boolean;
+  /**
+   * 12/12 : la nuit est en mode « sous le plancher » depuis cet instant (plus de coucher imposé :
+   * `coucherApplique` vaut alors le lever suivant, et la dette une nuit entière). Absent sinon.
+   */
+  sousPlancherDepuis?: Instant;
 }
 
 /**
@@ -421,6 +496,9 @@ export interface ActionsPc {
   bloquer_domaines: string[];
   verrouiller_session: boolean;
   fermer_comptes_hors_travail: boolean;
+  /** 12/12, présents seulement quand le mode les demande (un client plus ancien les ignore). */
+  noir_et_blanc?: true;
+  fermer_programmes?: string[];
 }
 
 export interface ActionsIphone {
@@ -444,7 +522,7 @@ export interface Segment {
   actions: ActionsPc | ActionsIphone;
 }
 
-export type TypeConditionExpliquee = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches';
+export type TypeConditionExpliquee = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher';
 
 /** Une condition d'un mode, jugée à l'instant du contexte. Libellé lisible, sans identifiant. */
 export interface ConditionExpliquee {
