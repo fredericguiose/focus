@@ -1,4 +1,4 @@
-import type { ApiFocus, AppBloquee, CorpsDecalageSuite, CorpsDeplacement, ReponseConnecteurs, ReponseEngagements, ReponseHistorique, StatutAppareil } from './contrat';
+import type { ApiFocus, AppBloquee, CorpsDecalageSuite, CorpsDeplacement, ReponseConnecteurs, ReponseEngagements, ReponseGroupes, ReponseHistorique, StatutAppareil } from './contrat';
 import { ErreurFocus, estCorpsErreur } from './erreur';
 import { prixNet } from './prix';
 import {
@@ -27,7 +27,7 @@ const REQUETES_PARALLELES = 4;
 export const ATTENTES_APRES_503_MS = [500, 1500, 3000];
 const patienter = (ms: number) => new Promise<void>((suite) => setTimeout(suite, ms));
 
-type Methode = 'GET' | 'POST';
+type Methode = 'GET' | 'POST' | 'PUT';
 
 /**
  * Client réel. `base` vide = même origine que la web app (le Worker sert les deux).
@@ -158,6 +158,8 @@ export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof 
     },
     engagements: (mois) => requete<ReponseEngagements>('GET', `/v1/engagements${mois ? `?mois=${id(mois)}` : ''}`),
     historiqueSessions: (jours = 7) => requete<ReponseHistorique>('GET', `/v1/sessions/historique?jours=${jours}`),
+    groupesApps: () => requete<ReponseGroupes>('GET', '/v1/sessions/groupes'),
+    enregistrerGroupesApps: (groupes) => requete<ReponseGroupes>('PUT', '/v1/sessions/groupes', { groupes }),
     choisirIcone: async (engagement, icone) => {
       await requete('POST', '/v1/engagements/icone', { engagement, icone });
     },

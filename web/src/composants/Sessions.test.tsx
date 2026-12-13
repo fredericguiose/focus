@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { GroupeApps } from '@/api/contrat';
 import { creerApiSimulee } from '@/api/simule';
 import { EcranSessions } from '@/ecrans/Sessions';
 import { avancer, rendreAvecFocus, vider } from '@/test/rendu';
@@ -63,16 +64,18 @@ describe('question de session', () => {
 });
 
 describe('ouverture de session', () => {
-  async function preparer() {
-    const api = creerApiSimulee({ fuseau: 'Europe/Paris' });
+  // Sans groupe à soi (`groupes: []`), la fenêtre liste les groupes de la configuration, comme avant le 12/12.
+  async function preparer(groupes: GroupeApps[] = []) {
+    const api = creerApiSimulee({ fuseau: 'Europe/Paris', groupes });
     const ouvrir = vi.spyOn(api, 'ouvrirSession');
+    const enregistrerGroupes = vi.spyOn(api, 'enregistrerGroupesApps');
     await rendreAvecFocus(<EcranSessions />, api);
     // La question de la session de démonstration s'ouvre d'elle-même : on la laisse de côté.
     fireEvent.click(bouton('Fermer'));
     await vider();
     fireEvent.click(screen.getAllByRole('button', { name: 'Ouvrir une session' })[0]!);
     await vider();
-    return { ouvrir };
+    return { ouvrir, enregistrerGroupes };
   }
 
   const choisir = () => {
@@ -134,6 +137,49 @@ describe('ouverture de session', () => {
     expect(tout.getAttribute('data-state')).toBe('checked');
     // Gmail n'est pas bloqué en Travail : il n'est pas proposé.
     expect(screen.queryByRole('checkbox', { name: 'Gmail' })).toBeNull();
+  });
+
+  it('mes groupes (12/12) : un toucher coche ses apps, la présélection est cochée d’office, la liste complète se déplie', async () => {
+    const { ouvrir } = await preparer([
+      { id: 'g_video', nom: 'Vidéo', apps: ['youtube'], preselection: true },
+      { id: 'g_ia', nom: 'Mes IA', apps: ['claude_ai', 'chatgpt'], preselection: false },
+      { id: 'g_matin', nom: 'Courrier', apps: ['gmail'], preselection: false },
+    ]);
+    const puce = (nom: string) => within(screen.getByRole('group', { name: 'Mes groupes' })).getByRole<HTMLButtonElement>('button', { name: nom });
+    // « Vidéo » est une présélection : déjà cochée à l'ouverture.
+    expect(puce('Vidéo').getAttribute('aria-pressed')).toBe('true');
+    expect(puce('Mes IA').getAttribute('aria-pressed')).toBe('false');
+    // Gmail n'est pas bloqué en Travail : ce groupe n'a rien à débloquer maintenant.
+    expect(puce('Courrier').disabled).toBe(true);
+    // Les groupes de la configuration ne s'imposent plus : ils sont derrière « Toutes les apps ».
+    expect(screen.queryByRole('checkbox', { name: 'Tout le groupe Divertissement' })).toBeNull();
+    fireEvent.click(puce('Mes IA'));
+    expect(puce('Mes IA').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(bouton('Toutes les apps'));
+    expect(screen.getByRole('checkbox', { name: 'Tout le groupe Divertissement' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /Exercices de probabilités/ }));
+    fireEvent.change(screen.getByLabelText('Pourquoi en avez-vous besoin ?'), { target: { value: 'Regarder la correction des exercices.' } });
+    fireEvent.click(bouton('Ouvrir la session'));
+    await avancer(50);
+    expect(ouvrir).toHaveBeenCalledWith({ appareil: 'pc_linux', tache_id: 't1', apps: ['youtube', 'claude_ai', 'chatgpt'], raison: 'Regarder la correction des exercices.' });
+  });
+
+  it('garder le choix en cours comme groupe, sans quitter la fenêtre', async () => {
+    const { enregistrerGroupes } = await preparer();
+    // Rien de coché : rien à garder.
+    expect(screen.queryByRole('button', { name: 'Garder ce choix comme groupe' })).toBeNull();
+    // Divertissement est le premier groupe de la configuration : on le déplie pour ne cocher que YouTube.
+    fireEvent.click(screen.getAllByRole('button', { name: /Choisir/ })[0]!);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'YouTube' }));
+    fireEvent.click(bouton('Garder ce choix comme groupe'));
+    expect(bouton('Enregistrer').disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Nom du groupe'), { target: { value: 'Vidéo' } });
+    fireEvent.click(bouton('Enregistrer'));
+    await avancer(50);
+    expect(enregistrerGroupes).toHaveBeenCalledWith([{ nom: 'Vidéo', apps: ['youtube'], preselection: false }]);
+    // Le groupe existe, coché (c'est le choix en cours), et il n'y a plus rien à garder.
+    expect(within(screen.getByRole('group', { name: 'Mes groupes' })).getByRole('button', { name: 'Vidéo' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Garder ce choix comme groupe' })).toBeNull();
   });
 });
 

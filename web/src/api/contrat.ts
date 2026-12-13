@@ -601,6 +601,27 @@ export interface ReponseConnecteurs {
   connecteurs: EtatConnecteur[];
 }
 
+/**
+ * Un groupe d'apps de l'utilisateur (12/12 : « créer des groupes moi même […] Et faire des
+ * préselections ») : un raccourci pour cocher ses apps à l'ouverture d'une session.
+ */
+export interface GroupeApps {
+  id: string;
+  nom: string;
+  apps: string[];
+  /** Coché d'office quand la fenêtre d'ouverture de session s'ouvre. */
+  preselection: boolean;
+}
+
+/** Un groupe à enregistrer : sans identifiant s'il est nouveau. */
+export type GroupeAppsSaisi = Omit<GroupeApps, 'id'> & { id?: string };
+
+/** GET et PUT /v1/sessions/groupes : les groupes, et toutes les apps de la configuration. */
+export interface ReponseGroupes {
+  groupes: GroupeApps[];
+  catalogue: { id: string; nom: string }[];
+}
+
 /** Une session de l'historique (12/12), ouverte ou finie. */
 export interface SessionPassee {
   id: string;
@@ -648,6 +669,9 @@ export interface ApiFocus {
   choisirIcone(engagement: string, icone: string | null): Promise<void>;
   /** Historique des sessions des `jours` derniers jours (7 par défaut). */
   historiqueSessions(jours?: number): Promise<ReponseHistorique>;
+  groupesApps(): Promise<ReponseGroupes>;
+  /** Remplace toute la liste des groupes, dans l'ordre donné. */
+  enregistrerGroupesApps(groupes: GroupeAppsSaisi[]): Promise<ReponseGroupes>;
   connecteurs(): Promise<ReponseConnecteurs>;
   /** URL d'autorisation Google, où envoyer le navigateur. */
   connecterGoogle(): Promise<{ url: string }>;

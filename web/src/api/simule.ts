@@ -32,6 +32,8 @@ import type {
   RegulariteLevers,
   RepetitionAffichee,
   ReponseEngagements,
+  ReponseGroupes,
+  GroupeApps,
   SessionPassee,
   Suivi,
   ReponseStatut,
@@ -194,6 +196,8 @@ export interface OptionsSimulation {
   etiquettesManquantes?: string[];
   /** Arrêts de Focus cette semaine (`?arrets=1`) : l'alerte s'affiche, avec une nuit coupée et un arrêt sans trace. */
   arrets?: boolean;
+  /** Groupes d'apps de départ (défaut : un groupe « Claude »). */
+  groupes?: GroupeApps[];
   /**
    * Règles de nuit du 12/12 (`sommeil.nuit` de la configuration) : le coucher recule encore après le
    * verrou, par pas de 30 min, et on peut renoncer au coucher (mode « −6 h »). Sans l'option : règles
@@ -335,6 +339,12 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
   });
   /** Raison donnée à l'ouverture de chaque session ouverte. */
   const raisons = new Map<string, string>();
+  /** Groupes d'apps de l'utilisateur (12/12) ; la démonstration part d'un groupe déjà créé. */
+  let groupesApps: GroupeApps[] = options.groupes ?? [{ id: 'g_demo_claude', nom: 'Claude', apps: ['claude_ai'], preselection: false }];
+  const reponseGroupes = (): ReponseGroupes => ({
+    groupes: copie(groupesApps),
+    catalogue: Object.entries(CATALOGUE).map(([id, a]) => ({ id, nom: a.nom })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')),
+  });
   const continues = new Map<string, number>();
   let compteur = 0;
 
@@ -1502,6 +1512,25 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         const s = trouverSession(sessionId);
         finies.push(passee(s.session, maintenant(), 'fermee', raisons.get(s.session.id) ?? null));
         sessions = sessions.filter((x) => x !== s);
+      }),
+
+    groupesApps: () => servir(reponseGroupes),
+    enregistrerGroupesApps: (groupes) =>
+      servir(() => {
+        const noms = new Set<string>();
+        groupesApps = groupes.map((g, i) => {
+          const nom = g.nom.trim();
+          if (!nom || nom.length > 40) throw new ErreurFocus('demande_invalide', `Groupe ${i + 1} : nom de 1 à 40 caractères attendu.`, 400);
+          if (noms.has(nom.toLocaleLowerCase('fr'))) throw new ErreurFocus('demande_invalide', `Groupe ${i + 1} : un autre groupe s'appelle déjà « ${nom} ».`, 400);
+          noms.add(nom.toLocaleLowerCase('fr'));
+          const apps = [...new Set(g.apps)];
+          if (apps.length === 0) throw new ErreurFocus('demande_invalide', `Groupe ${i + 1} : de 1 à 40 apps attendues.`, 400);
+          const inconnue = apps.find((a) => !CATALOGUE[a]);
+          if (inconnue) throw new ErreurFocus('demande_invalide', `Groupe ${i + 1} : app inconnue « ${inconnue} ».`, 400);
+          compteur += 1;
+          return { id: g.id ?? `g_${compteur}`, nom, apps, preselection: g.preselection };
+        });
+        return reponseGroupes();
       }),
 
     historiqueSessions: (jours = 7) =>

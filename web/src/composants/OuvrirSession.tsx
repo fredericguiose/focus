@@ -1,5 +1,5 @@
 import { ChevronDown, Lock, Timer } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
@@ -11,12 +11,14 @@ import { Textarea } from '@/components/ui/textarea';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { AppBloquee, GroupeBloque, TacheSession } from '@/api/contrat';
+import type { AppBloquee, GroupeApps, GroupeBloque, TacheSession } from '@/api/contrat';
 import { type ErreurFocus, versErreurFocus } from '@/api/erreur';
 import { useAppsBloquees } from '@/hooks/useAppsBloquees';
 import { useFocus, useHeureServeur, useStatut } from '@/hooks/useFocus';
 import { libelleAppareil } from '@/lib/appareils';
+import { MesGroupes } from '@/composants/sessions/MesGroupes';
 import { basculerGroupe, etatGroupe, type GroupeAffiche, regrouperApps } from '@/lib/groupes';
+import { preselection } from '@/lib/mesGroupes';
 import { phrase } from '@/lib/texte';
 import { raisonSessionMin, tacheEligible } from '@/lib/attente';
 import { formaterHeure } from '@/lib/temps';
@@ -166,6 +168,28 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
   const [raisonMin, setRaisonMin] = useState(() => raisonSessionMin(0));
   const [erreur, setErreur] = useState<ErreurFocus | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  // 12/12 : ses groupes d'apps (raccourcis et présélection). Illisibles : la fenêtre marche sans.
+  const [mesGroupes, setMesGroupes] = useState<GroupeApps[]>([]);
+  const [groupesLus, setGroupesLus] = useState(false);
+  const [toutes, setToutes] = useState(false);
+  const preselectionFaite = useRef(false);
+
+  useEffect(() => {
+    let annule = false;
+    api.groupesApps().then(
+      (r) => {
+        if (annule) return;
+        setMesGroupes(r.groupes);
+        setGroupesLus(true);
+      },
+      () => {
+        if (!annule) setGroupesLus(true);
+      },
+    );
+    return () => {
+      annule = true;
+    };
+  }, [api]);
 
   const chargerTaches = useCallback(async () => {
     try {
@@ -184,6 +208,13 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
   const etat = possibles.find((a) => a.appareil === appareil);
   const autorisees = etat !== undefined;
   const { apps: appsBloquees, erreur: erreurApps } = useAppsBloquees(autorisees ? etat : undefined);
+  // Présélection : une fois, quand les groupes et les apps bloquées sont connus et que rien n'est coché.
+  useEffect(() => {
+    if (preselectionFaite.current || !groupesLus || appsBloquees === null) return;
+    preselectionFaite.current = true;
+    const voulues = preselection(mesGroupes, appsBloquees);
+    if (voulues.length > 0) setApps((actuelles) => (actuelles.length === 0 ? voulues : actuelles));
+  }, [groupesLus, appsBloquees, mesGroupes]);
   const tache = taches?.find((t) => t.id === tacheId);
   const choisie = autorisees && tache !== undefined && tacheEligible(tache, maintenant) && apps.length > 0;
   const longueur = raison.trim().length;
@@ -304,7 +335,17 @@ export function OuvrirSession({ surTermine }: { surTermine?: () => void }) {
           ) : appsBloquees.length === 0 ? (
             <p className="text-muted-foreground text-sm">Rien n'est bloqué sur cet appareil.</p>
           ) : (
-            <ChoixApps apps={appsBloquees} groupes={etat?.groupes_bloques} choisies={apps} surChoix={setApps} />
+            <div className="grid gap-3">
+              <MesGroupes groupes={mesGroupes} bloquees={appsBloquees} choisies={apps} surChoix={setApps} surGroupes={setMesGroupes} />
+              {/* Avec ses propres groupes, la liste complète se déplie à la demande. */}
+              {mesGroupes.length > 0 ? (
+                <Button type="button" variant="ghost" size="sm" className="text-muted-foreground justify-self-start" aria-expanded={toutes} onClick={() => setToutes((v) => !v)}>
+                  <ChevronDown className={cn('transition-transform', toutes && 'rotate-180')} />
+                  Toutes les apps
+                </Button>
+              ) : null}
+              {mesGroupes.length === 0 || toutes ? <ChoixApps apps={appsBloquees} groupes={etat?.groupes_bloques} choisies={apps} surChoix={setApps} /> : null}
+            </div>
           )}
           <ErreurAffichee erreur={erreurApps} />
         </Section>

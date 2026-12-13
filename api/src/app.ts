@@ -1,5 +1,5 @@
 import { moisDesEngagements } from './engagements';
-import { choisirIcone } from './preferences';
+import { choisirIcone, enregistrerGroupes, groupesApps } from './preferences';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { gardeAcces, horsHoteApi } from './acces';
 import { enregistrerActivite } from './activite';
@@ -130,6 +130,12 @@ export function creerApp(deps: Dependances) {
 
   app.post('/v1/sessions', interfaceOuAppareil, async (c) =>
     c.json({ session: await ouvrirSession(deps, c.env.DB, c.get('jeton'), await lireCorps(c)) }, 201),
+  );
+
+  // 12/12 : groupes d'apps de l'utilisateur (ses raccourcis à l'ouverture d'une session).
+  app.get('/v1/sessions/groupes', interfaceOuAppareil, async (c) => c.json(await groupesApps(c.env.DB, c.get('jeton'))));
+  app.put('/v1/sessions/groupes', interfaceOuAppareil, async (c) =>
+    c.json(await enregistrerGroupes(deps, c.env.DB, c.get('jeton'), await lireCorps(c))),
   );
 
   // 12/12 : historique par jour (page Sessions). `jours` : 1 à 60, 7 par défaut.

@@ -8,6 +8,7 @@ import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader,
 import { Skeleton } from '@/components/ui/skeleton';
 import type { EtatConnecteur } from '@/api/contrat';
 import { ErreurAffichee } from '@/composants/ErreurAffichee';
+import { ReglageGroupes } from '@/composants/sessions/ReglageGroupes';
 import { EnTeteEcran } from '@/composants/EnTeteEcran';
 import { type ErreurFocus, versErreurFocus } from '@/api/erreur';
 import { useFocus, useHeureServeur } from '@/hooks/useFocus';
@@ -175,7 +176,8 @@ export function EcranConnecteurs() {
 
   return (
     <div className="grid gap-6">
-      <EnTeteEcran titre="Connecteurs" description="Les services d’où Focus lit ou vers lesquels il écrit." />
+      {/* Page Réglages de la spécification des écrans (§5) : connecteurs, puis groupes d'apps. */}
+      <EnTeteEcran titre="Réglages" description="Les services d’où Focus lit ou vers lesquels il écrit, et vos groupes d’apps." />
       {erreur ? <ErreurAffichee erreur={erreur} /> : null}
       <div className="grid gap-4 md:grid-cols-2">
         {connecteurs
@@ -186,6 +188,7 @@ export function EcranConnecteurs() {
             ? null
             : Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-36 rounded-xl" />)}
       </div>
+      <ReglageGroupes />
     </div>
   );
 }

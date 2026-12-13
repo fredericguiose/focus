@@ -6,7 +6,7 @@ import type { ApiFocus, EtatConnecteur } from '@/api/contrat';
 import { creerApiHttp } from '@/api/http';
 import { creerApiSimulee } from '@/api/simule';
 import { EcranConnecteurs } from '@/ecrans/Connecteurs';
-import { rendreAvecFocus, vider } from '@/test/rendu';
+import { avancer, rendreAvecFocus, vider } from '@/test/rendu';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -62,5 +62,53 @@ describe('client HTTP des connecteurs', () => {
     expect((await api.connecterGoogle()).url).toBe('https://accounts.google.com/x');
     expect((await api.deconnecterGoogle()).revoque).toBe(true);
     expect(appels).toEqual(['GET /v1/connecteurs', 'POST /v1/connecteurs/google/connecter', 'POST /v1/connecteurs/google/deconnecter']);
+  });
+});
+
+describe('réglages : groupes d’apps (12/12)', () => {
+  const bouton = (nom: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name: nom });
+
+  it('créer, mettre en présélection, modifier et supprimer : chaque geste enregistre toute la liste', async () => {
+    const api = creerApiSimulee({ fuseau: 'Europe/Paris', groupes: [] });
+    const enregistrer = vi.spyOn(api, 'enregistrerGroupesApps');
+    await rendreAvecFocus(<EcranConnecteurs />, api);
+    await vider();
+    expect(screen.getByRole('heading', { name: 'Réglages' })).toBeTruthy();
+    expect(screen.getByText(/Aucun groupe/)).toBeTruthy();
+
+    // Créer : un nom et au moins une app.
+    fireEvent.click(bouton('Nouveau groupe'));
+    await vider();
+    const fenetre = screen.getByRole('dialog');
+    expect(within(fenetre).getByRole<HTMLButtonElement>('button', { name: 'Enregistrer' }).disabled).toBe(true);
+    fireEvent.change(within(fenetre).getByLabelText('Nom'), { target: { value: 'Vidéo' } });
+    fireEvent.click(within(fenetre).getByRole('checkbox', { name: 'YouTube' }));
+    fireEvent.click(within(fenetre).getByRole('button', { name: 'Enregistrer' }));
+    await avancer(50);
+    expect(enregistrer).toHaveBeenLastCalledWith([{ nom: 'Vidéo', apps: ['youtube'], preselection: false }]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Vidéo')).toBeTruthy();
+
+    // Présélection : un interrupteur par groupe.
+    fireEvent.click(screen.getByRole('switch', { name: 'Présélection' }));
+    await avancer(50);
+    expect(enregistrer.mock.lastCall?.[0]).toMatchObject([{ nom: 'Vidéo', preselection: true }]);
+
+    // Modifier : le même groupe (même identifiant), recomposé.
+    fireEvent.click(bouton('Modifier Vidéo'));
+    await vider();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'Claude' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Enregistrer' }));
+    await avancer(50);
+    const modifie = enregistrer.mock.lastCall?.[0]?.[0];
+    expect(modifie).toMatchObject({ nom: 'Vidéo', apps: ['youtube', 'claude_ai'], preselection: true });
+    expect(modifie?.id).toBeTruthy();
+    expect(screen.getByText('YouTube, Claude')).toBeTruthy();
+
+    // Supprimer.
+    fireEvent.click(bouton('Supprimer Vidéo'));
+    await avancer(50);
+    expect(enregistrer).toHaveBeenLastCalledWith([]);
+    expect(screen.getByText(/Aucun groupe/)).toBeTruthy();
   });
 });
