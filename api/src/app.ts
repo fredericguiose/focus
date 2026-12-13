@@ -1,3 +1,4 @@
+import { enregistrerActiviteClaude, usageClaude } from './claude-code';
 import { moisDesEngagements } from './engagements';
 import { choisirIcone, enregistrerGroupes, groupesApps } from './preferences';
 import { Hono, type MiddlewareHandler } from 'hono';
@@ -132,6 +133,10 @@ export function creerApp(deps: Dependances) {
   app.post('/v1/sessions', interfaceOuAppareil, async (c) =>
     c.json({ session: await ouvrirSession(deps, c.env.DB, c.get('jeton'), await lireCorps(c)) }, 201),
   );
+
+  // 13/12 : temps d'activité de Claude Code, envoyé par le collecteur du PC (transcriptions locales).
+  app.post('/v1/claude-code/activite', appareil, async (c) => c.json(await enregistrerActiviteClaude(deps, c.env.DB, c.get('jeton'), await lireCorps(c))));
+  app.get('/v1/claude-code/usage', interfaceOuAppareil, async (c) => c.json(await usageClaude(deps, c.env.DB, c.get('jeton'), c.req.query('debut'))));
 
   // 13/12 : une semaine close du sommeil et de la régularité (flèches des cartes de la page Sommeil).
   app.get('/v1/sommeil/semaine', interfaceOuAppareil, async (c) => c.json(await semaineDeSommeil(deps, c.env.DB, c.get('jeton'), c.req.query('debut'))));

@@ -10,6 +10,7 @@ import { EnTeteEcran } from '@/composants/EnTeteEcran';
 import { FenetreAdaptative } from '@/composants/FenetreAdaptative';
 import { Indicateur } from '@/composants/statut/Indicateur';
 import { OuvrirSession } from '@/composants/OuvrirSession';
+import { CarteClaudeCode } from '@/composants/sessions/CarteClaudeCode';
 import { Historique } from '@/composants/sessions/Historique';
 import type { ReponseStatut } from '@/api/contrat';
 import { useHeureServeur, useStatut } from '@/hooks/useFocus';
@@ -145,6 +146,7 @@ export function EcranSessions() {
 
       {/* Relu quand une session s'ouvre ou se ferme. */}
       <Historique cle={sessions.map((s) => s.id).join(',')} />
+      <CarteClaudeCode />
 
       <FenetreAdaptative
         ouverte={ouverture}

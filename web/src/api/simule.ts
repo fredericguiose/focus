@@ -1583,6 +1583,35 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         sessions = sessions.filter((x) => x !== s);
       }),
 
+    // Démonstration : un usage fictif, plus faible chaque semaine en arrière, sur 4 semaines.
+    usageClaudeCode: (debut) =>
+      servir(() => {
+        const aujourdhui = dateLocale(maintenant(), fuseau);
+        const rang = (jourDeSemaine(aujourdhui) + 6) % 7;
+        const courante = ajouterJours(aujourdhui, -rang);
+        const lundi = debut ?? courante;
+        const recul = Math.round((Date.parse(`${courante}T00:00:00Z`) - Date.parse(`${lundi}T00:00:00Z`)) / (7 * 86_400_000));
+        const base = [95, 140, 60, 185, 120, 40, 75];
+        const jours = base.map((m, i) => {
+          const date = ajouterJours(lundi, i);
+          const minutes = date > aujourdhui ? 0 : Math.round(m / (1 + recul * 0.4));
+          return { date, minutes, messages: Math.round(minutes / 6) };
+        });
+        const total = jours.reduce((t, j) => t + j.minutes, 0);
+        return {
+          debut: lundi,
+          fin: ajouterJours(lundi, 6),
+          fuseau,
+          aujourdhui,
+          total_min: total,
+          messages: jours.reduce((t, j) => t + j.messages, 0),
+          jours,
+          par_dossier: total === 0 ? [] : [{ nom: 'conversations/focus', minutes: Math.round(total * 0.55) }, { nom: 'Documents/site', minutes: Math.round(total * 0.3) }, { nom: 'conversations/devoirs', minutes: Math.round(total * 0.2) }],
+          par_profil: total === 0 ? [] : [{ nom: 'perso', minutes: Math.round(total * 0.7) }, { nom: 'travail', minutes: Math.round(total * 0.4) }],
+          precedente_consultable: recul < 3,
+          derniere_activite: null,
+        };
+      }),
     // Démonstration : la semaine demandée reprend les mesures fictives des 7 derniers jours, datées
     // de cette semaine-là (les heures gardent leur écart au jour).
     semaineSommeil: async (debut) => {

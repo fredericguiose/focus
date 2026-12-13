@@ -1,4 +1,4 @@
-import type { ApiFocus, AppBloquee, CorpsDecalageSuite, CorpsDeplacement, ReponseConnecteurs, ReponseEngagements, ReponseGroupes, ReponseHistorique, SemaineDeSommeil, StatutAppareil } from './contrat';
+import type { ApiFocus, AppBloquee, CorpsDecalageSuite, CorpsDeplacement, ReponseConnecteurs, ReponseEngagements, ReponseGroupes, ReponseHistorique, SemaineDeSommeil, StatutAppareil, UsageClaudeCode } from './contrat';
 import { ErreurFocus, estCorpsErreur } from './erreur';
 import { prixNet } from './prix';
 import {
@@ -158,6 +158,7 @@ export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof 
     },
     engagements: (mois) => requete<ReponseEngagements>('GET', `/v1/engagements${mois ? `?mois=${id(mois)}` : ''}`),
     historiqueSessions: (jours = 7) => requete<ReponseHistorique>('GET', `/v1/sessions/historique?jours=${jours}`),
+    usageClaudeCode: (debut) => requete<UsageClaudeCode>('GET', `/v1/claude-code/usage${debut ? `?debut=${debut}` : ''}`),
     semaineSommeil: (debut) => requete<SemaineDeSommeil>('GET', `/v1/sommeil/semaine?debut=${debut}`),
     etiquettesTodoist: () => requete<{ connecte: boolean; etiquettes: string[] }>('GET', '/v1/todoist/etiquettes'),
     groupesApps: () => requete<ReponseGroupes>('GET', '/v1/sessions/groupes'),

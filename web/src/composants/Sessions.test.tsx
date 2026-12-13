@@ -257,11 +257,20 @@ describe('historique des sessions (12/12)', () => {
     expect(resumeDesApps(apps(22))).toBe('App 1, App 2, App 3 et 19 autres');
   });
 
-  it('n’affiche plus le temps ni le plafond de Claude Code', async () => {
-    vi.setSystemTime(new Date('2026-11-03T14:00:00Z'));
-    await rendreAvecFocus(<EcranSessions />, creerApiSimulee({ fuseau: 'Europe/Paris', phase: 'soiree' }));
-    expect(screen.queryByText(/Claude Code/)).toBeNull();
+  it('13/12 — Claude Code a sa carte à part : l’usage de la semaine, sans plafond ; les flèches remontent', async () => {
+    vi.setSystemTime(new Date('2026-11-04T14:00:00Z')); // mercredi
+    const api = creerApiSimulee({ fuseau: 'Europe/Paris', phase: 'soiree' });
+    const lire = vi.spyOn(api, 'usageClaudeCode');
+    await rendreAvecFocus(<EcranSessions />, api);
+    await vider();
     expect(screen.queryByText(/Plafond propre/)).toBeNull();
+    // Lundi 95 min, mardi 140, mercredi 60 : 4 h 55.
+    expect(screen.getByTestId('usage-total').textContent).toBe('4 h 55');
+    expect(screen.getByRole('region', { name: 'Par dossier', hidden: true }).textContent).toContain('conversations/focus');
+    fireEvent.click(screen.getByRole('button', { name: 'Semaine précédente (Claude Code)', hidden: true }));
+    await vider();
+    expect(lire).toHaveBeenLastCalledWith('2026-10-26');
+    expect(screen.getByText(/Semaine du 26 oct\./)).toBeTruthy();
   });
 });
 

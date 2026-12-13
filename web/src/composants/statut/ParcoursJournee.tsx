@@ -46,36 +46,56 @@ function Condition({ c }: { c: ConditionParcours }) {
 
 /**
  * 13/12 (« c'est pas clair […] le parcours comment tu le présentes ») : la soirée libre s'ouvre à
- * une heure qui avance avec ce qui est fait. Une ligne par compteur (tâches, retards), avec l'heure
- * qu'il donne maintenant et celle qu'il donnerait une fois fini ; la plus tardive des deux compte.
+ * une heure qui avance avec ce qui est fait. En gros : l'heure si tout est fait et l'heure pour
+ * l'instant, sur une jauge (« faut lire le texte en petit pour voir que ma soirée peut s'ouvrir
+ * à 14h ») ; dessous, les compteurs qui la font avancer.
  */
 function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; fuseau: string; reportMin: number }) {
-  const h = (t: string) => formaterHeure(t, fuseau);
-  const plusieurs = soiree.prorata.length > 1;
+  const h = (t: number) => formaterHeure(new Date(t).toISOString(), fuseau);
+  // La plus tardive des conditions compte : pour « tout fait » comme pour « rien de plus ».
+  const tot = Math.max(...soiree.prorata.map((p) => Date.parse(p.si_tout_fait)));
+  const tard = Math.max(...soiree.prorata.map((p) => Date.parse(p.si_rien_fait)));
+  const actuelle = Date.parse(soiree.ouverture);
+  const gagnable = actuelle > tot;
+  const position = tard > tot ? Math.min(100, Math.max(0, ((actuelle - tot) / (tard - tot)) * 100)) : 0;
   return (
-    <div className="mt-1.5 grid gap-1.5 text-sm" data-testid="ouverture-soiree">
-      <span className="text-muted-foreground text-xs">Plus tu en fais, plus elle ouvre tôt :</span>
-      <ul className="grid gap-1.5">
+    <div className="mt-2 grid gap-2.5 text-sm" data-testid="ouverture-soiree">
+      {gagnable ? (
+        <div className="grid gap-1.5 rounded-lg border px-3 py-2.5">
+          <div className="flex items-end justify-between gap-3">
+            <span className="grid">
+              <span className="text-succes text-xl font-semibold tracking-tight tabular-nums">{h(tot)}</span>
+              <span className="text-muted-foreground text-xs">{soiree.prorata.length > 1 ? 'si les deux sont finis' : 'si tout est fait'}</span>
+            </span>
+            <span className="grid text-right">
+              <span className="text-xl font-semibold tracking-tight tabular-nums">{h(actuelle)}</span>
+              <span className="text-muted-foreground text-xs">pour l'instant</span>
+            </span>
+          </div>
+          <div className="bg-muted relative h-1.5 rounded-full" aria-hidden>
+            <span className="bg-succes/70 absolute inset-y-0 left-0 rounded-full" style={{ width: `${position}%` }} />
+            <span className="bg-foreground border-background absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2" style={{ left: `${position}%` }} />
+          </div>
+        </div>
+      ) : null}
+      <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
         {soiree.prorata.map((p) => {
           const fini = p.total === 0 || p.faites === p.total;
-          const quoi = p.taches === 'retards' ? 'Retards rattrapés' : 'Tâches P1/P2 faites';
           const { Icone, couleur } = STYLES_ETAT[fini ? 'fait' : 'a_faire'];
           return (
-            <li key={p.taches} className="flex items-start gap-2">
-              <Icone className={cn('mt-0.5 size-4 shrink-0', couleur)} aria-hidden />
-              <span className="min-w-0">
-                <span>
-                  {quoi} : <span className="font-medium tabular-nums">{p.total === 0 ? 'rien à faire' : `${p.faites}/${p.total}`}</span>
-                </span>
-                <span className="text-muted-foreground block text-xs tabular-nums">
-                  {fini || p.ouverture === p.si_tout_fait ? `ouvre à ${h(p.ouverture)}` : `ouvre à ${h(p.ouverture)} pour l'instant · à ${h(p.si_tout_fait)} si tout est fait`}
-                </span>
+            <li key={p.taches} className="flex items-center gap-1.5">
+              <Icone className={cn('size-4 shrink-0', couleur)} aria-hidden />
+              <span>
+                {p.taches === 'retards' ? 'Retards rattrapés' : 'Tâches P1/P2 faites'} :{' '}
+                <span className="font-semibold tabular-nums">{p.total === 0 ? 'rien à faire' : `${p.faites}/${p.total}`}</span>
               </span>
             </li>
           );
         })}
       </ul>
-      {plusieurs ? <span className="text-muted-foreground text-xs">C'est l'heure la plus tardive des deux qui compte.</span> : null}
+      {soiree.prorata.length > 1 && gagnable ? (
+        <span className="text-muted-foreground text-xs">Il faut les deux : c'est le moins avancé des deux qui fixe l'heure.</span>
+      ) : null}
       {reportMin > 0 ? <span className="text-avertissement text-xs">Dont +{reportMin} min de report du coucher.</span> : null}
     </div>
   );

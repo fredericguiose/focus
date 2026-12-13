@@ -197,6 +197,25 @@ export interface BilanSemaine {
 }
 
 /**
+ * GET /v1/claude-code/usage?debut= (13/12) : l'usage de Claude Code sur une semaine, mesuré par le
+ * collecteur du PC dans les transcriptions locales. Chaque total réunit les conversations parallèles.
+ */
+export interface UsageClaudeCode {
+  debut: DateLocale;
+  fin: DateLocale;
+  fuseau: string;
+  aujourdhui: DateLocale;
+  total_min: number;
+  /** Messages écrits par la personne. */
+  messages: number;
+  jours: { date: DateLocale; minutes: number; messages: number }[];
+  par_dossier: { nom: string; minutes: number }[];
+  par_profil: { nom: string; minutes: number }[];
+  precedente_consultable: boolean;
+  derniere_activite: Instant | null;
+}
+
+/**
  * GET /v1/sommeil/semaine?debut= (13/12) : une semaine close, du lundi au dimanche, pour remonter
  * dans les cartes Sommeil et Régularité. `precedente` : son compte, pour la tendance.
  */
@@ -704,6 +723,8 @@ export interface ApiFocus {
   choisirIcone(engagement: string, icone: string | null): Promise<void>;
   /** Historique des sessions des `jours` derniers jours (7 par défaut). */
   historiqueSessions(jours?: number): Promise<ReponseHistorique>;
+  /** Usage de Claude Code d'une semaine ; sans `debut` : la semaine en cours. */
+  usageClaudeCode(debut?: DateLocale): Promise<UsageClaudeCode>;
   /** Une semaine close du sommeil et de la régularité ; `debut` : son lundi. */
   semaineSommeil(debut: DateLocale): Promise<SemaineDeSommeil>;
   /** Étiquettes du compte Todoist, par ordre alphabétique ; `connecte` faux sans jeton Todoist. */
