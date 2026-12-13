@@ -402,6 +402,8 @@ export interface ProrataSoiree {
   si_rien_fait: Instant;
   /** Tout fait avant l'heure normale : dès la dernière cochée, pas avant ce plancher ; null sans bonus. */
   bonus_des: Instant | null;
+  /** Minutes de prix du report déjà comprises dans ces heures ; absent d'une API plus ancienne. */
+  report_min?: number;
 }
 
 /** Ouverture de la soirée (02/12) : l'heure retenue (la plus tardive des conditions) et son détail. */

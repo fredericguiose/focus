@@ -458,6 +458,7 @@ export function vueSoiree(moteur: Moteur, contexte: Contexte, j: Journee) {
       si_tout_fait: d.siToutFait,
       si_rien_fait: d.siRienFait,
       bonus_des: d.bonusDes,
+      report_min: d.reportMin,
     })),
   };
 }

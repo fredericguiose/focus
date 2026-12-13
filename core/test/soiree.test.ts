@@ -125,7 +125,7 @@ describe('soirée libre au prorata des P1/P2 du jour (02/12)', () => {
   it('détail pour l\'affichage : actuelle, si tout fait, si rien fait, bonus', () => {
     const c = contexte('2026-11-03T12:00:00Z', { config, faits: faits({ taches: [faite('2026-11-03T10:00:00Z'), p1(), p1()] }) });
     expect(detailOuverture(c, journee(c, MARDI))).toEqual([
-      { taches: 'prioritaires', faites: 1, total: 3, ouverture: '2026-11-03T19:10:00Z', siToutFait: '2026-11-03T17:30:00Z', siRienFait: '2026-11-03T20:00:00Z', bonusDes: '2026-11-03T15:00:00Z' },
+      { taches: 'prioritaires', faites: 1, total: 3, ouverture: '2026-11-03T19:10:00Z', siToutFait: '2026-11-03T17:30:00Z', siRienFait: '2026-11-03T20:00:00Z', bonusDes: '2026-11-03T15:00:00Z', reportMin: 0 },
     ]);
     // Dimanche : deux conditions ; sans prorata dans la config : rien.
     const dim = contexte('2026-11-08T12:00:00Z', { config });

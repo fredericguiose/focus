@@ -493,6 +493,8 @@ export interface DetailProrata {
   siRienFait: Instant;
   /** Plancher du bonus (tout fait avant l'heure normale : dès la dernière cochée, pas avant) ; null sans bonus. */
   bonusDes: Instant | null;
+  /** 13/12 : minutes de prix du report déjà comprises dans ces heures (0 si la condition ne le subit pas). */
+  reportMin: number;
 }
 
 /** Engagement d'un jour, exceptions appliquées (un décalage garde l'origine `routine`). */

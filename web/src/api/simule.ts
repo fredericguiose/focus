@@ -583,13 +583,14 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     const coucher = coucherApplique(date, exceptions);
     const restantes = faits.prioritairesRestantes;
     if (options.retards) {
-      const tard = coucher - 30 * MINUTE;
+      // Deux objectifs loin du but, comme un dimanche : 5 h 30 de plage, un report de 20 min sur les tâches.
       const tot = coucher - 6 * 60 * MINUTE;
-      const compteur = (taches: 'prioritaires' | 'retards', faites: number, total: number, ouvertureA: number) => ({
-        taches, faites, total, ouverture: versInstant(ouvertureA), si_tout_fait: versInstant(tot), si_rien_fait: versInstant(tard), bonus_des: null,
-      });
-      // Le bonus des tâches : une heure sous l'heure normale, comme un jour de semaine.
-      return { ouverture: versInstant(tard), prorata: [{ ...compteur('prioritaires', 1, 3, tot + (tard - tot) * (2 / 3)), bonus_des: versInstant(tot - 60 * MINUTE) }, compteur('retards', 0, 4, tard)] };
+      const tard = coucher - 30 * MINUTE;
+      const report = 20 * MINUTE;
+      const pas = (total: number) => (tard - tot) / total;
+      const taches = { taches: 'prioritaires' as const, faites: 1, total: 3, ouverture: versInstant(tard + report - pas(3)), si_tout_fait: versInstant(tot + report), si_rien_fait: versInstant(tard + report), bonus_des: versInstant(tot - 60 * MINUTE), report_min: 20 };
+      const retards = { taches: 'retards' as const, faites: 0, total: 4, ouverture: versInstant(tard), si_tout_fait: versInstant(tot), si_rien_fait: versInstant(tard), bonus_des: null, report_min: 0 };
+      return { ouverture: versInstant(Math.max(tard + report - pas(3), tard)), prorata: [taches, retards] };
     }
     return {
       ouverture: versInstant(ouv),

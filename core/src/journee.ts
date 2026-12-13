@@ -591,6 +591,7 @@ export function detailOuverture(contexte: Contexte, j: Journee): DetailProrata[]
         siToutFait: borne(normale + decalage),
         siRienFait: borne(a.total === 0 ? normale + decalage : Math.max(resoudreExpression(h.prorata.rienFait, repere), normale) + decalage),
         bonusDes: h.prorata.plancherBonus === undefined ? null : borne(resoudreExpression(h.prorata.plancherBonus, repere) + decalage),
+        reportMin: Math.round(decalage / MINUTE),
       }];
     });
   }
