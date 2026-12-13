@@ -45,6 +45,8 @@ describe('historique des sessions', () => {
     expect((await api.post('/v1/sessions', web, { appareil: 'pc_linux', tache_id: '6', apps: ['claude_code', 'chatgpt'] })).statut).toBe(201);
     const apres = (await api.get('/v1/sessions/historique', web)).corps;
     expect(apres.jours[0].sessions.map((s: { tache: { nom: string } }) => s.tache.nom).sort()).toEqual(['Exposé', 'Mixte']);
+    // Dans la session mixte, Claude Code n'est pas listé parmi les apps.
+    expect(apres.jours[0].sessions.find((s: { tache: { nom: string } }) => s.tache.nom === 'Mixte').apps).toEqual([{ id: 'chatgpt', nom: 'ChatGPT' }]);
     // Un seul jour demandé : celui d'aujourd'hui.
     const unJour = (await api.get('/v1/sessions/historique?jours=1', web)).corps;
     expect(unJour).toMatchObject({ depuis: '2026-11-04' });

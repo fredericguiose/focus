@@ -727,7 +727,8 @@ export async function historiqueDesSessions(deps: Dependances, db: D1Database, j
       type: s.session.type,
       tache: s.session.tache_id ? { id: s.session.tache_id, nom: s.session.tache_nom ?? '' } : null,
       appareil: s.session.appareil,
-      apps: (JSON.parse(s.session.apps) as string[]).map((id) => ({ id, nom: config.apps[id]?.nom ?? id })),
+      // Claude Code n'est pas une app de session : il ne se lit pas non plus à côté des autres.
+      apps: (JSON.parse(s.session.apps) as string[]).filter((id) => id !== APP_CLAUDE_CODE).map((id) => ({ id, nom: config.apps[id]?.nom ?? id })),
       ouverte_le: s.session.ouverte_le,
       fermee_le: s.session.fermee_le,
       motif_fin: s.session.motif_fin,
