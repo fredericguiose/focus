@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { client, creerJeton, Horloge, installerConfig, MARDI } from './aides';
+import { client, creerJeton, Horloge, installerConfig, MARDI, sourcesActives } from './aides';
 
 const RAISON = 'Le club de lecture change de jour à partir de la semaine prochaine, je l’arrête ici.';
 
@@ -66,6 +66,15 @@ describe('engagement répété créé hors de la configuration (12/12)', () => {
        VALUES ('alice', 'coche', 'todoist', 't1@2026-11-03T16:00:00Z', '2026-11-03T16:00:00Z', NULL, NULL, '{"etiquettes":["lecture"]}', '2026-11-03T16:01:00Z')`,
     ).run();
     horloge.regler('2026-11-06T10:00:00Z');
+    // Todoist n'a pas synchronisé depuis mardi : le jeudi sans coche n'est pas « sauté ».
+    await env.DB.prepare(`INSERT INTO cache_todoist (utilisateur, cle, valeur, maj_le) VALUES ('alice', 'synchro_todoist', ?, ?)`)
+      .bind(JSON.stringify({ tentee_le: '2026-11-06T09:00:00Z', reussie_le: '2026-11-03T17:00:00Z', erreur: 'todoist_indisponible' }), '2026-11-06T09:00:00Z')
+      .run();
+    expect(lecture(await mois(), '2026-11-05')?.etat).toBe('connecteur_inactif');
+    // Synchronisé ce matin : il l'est.
+    await env.DB.prepare(`UPDATE cache_todoist SET valeur = ? WHERE utilisateur = 'alice' AND cle = 'synchro_todoist'`)
+      .bind(JSON.stringify({ tentee_le: '2026-11-06T09:00:00Z', reussie_le: '2026-11-06T09:00:00Z', erreur: null }))
+      .run();
     const novembre = await mois();
     expect(lecture(novembre, '2026-11-03')?.etat).toBe('fait');
     expect(lecture(novembre, '2026-11-05')?.etat).toBe('saute_non_declare');
@@ -113,6 +122,7 @@ describe('engagement répété créé hors de la configuration (12/12)', () => {
   });
 
   it('retirer une occurrence : elle reste affichée « retirée », les autres ne bougent pas', async () => {
+    await sourcesActives(MARDI.matin);
     await api.post('/v1/exceptions', web, LECTURE);
     expect((await api.post('/v1/exceptions', web, { type: 'retire', date: '2026-11-05', engagement: 'Lecture', raison: RAISON })).statut).toBe(201);
     const novembre = await mois();

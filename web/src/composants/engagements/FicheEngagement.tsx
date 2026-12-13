@@ -1,4 +1,4 @@
-import { CalendarArrowRight, CircleStop, Clock, type LucideIcon, Repeat, ScanSearch, SmilePlus, Trash2 } from 'lucide-react';
+import { CalendarArrowRight, CircleStop, Clock, type LucideIcon, Repeat, ScanSearch, SmilePlus, Trash2, Unplug } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -122,6 +122,7 @@ export function FicheEngagement({
             </Info>
           ) : null}
           {engagement.suivi ? <Info icone={ScanSearch}>{resumeDuSuivi(engagement.suivi)}</Info> : null}
+          {etat === 'connecteur_inactif' ? <Info icone={Unplug}>Sa source n’a pas synchronisé depuis ce jour : il n’est ni fait ni sauté. Voir la page Connecteurs.</Info> : null}
         </div>
         {choixIcone ? (
           <div className="border-t p-2">

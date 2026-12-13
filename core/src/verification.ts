@@ -1,9 +1,9 @@
 // Vérification des engagements (docs/conception.md §3.8). Le moteur ne connaît aucune source :
 // un engagement déclare un type de mesure, une mesure de ce type le jour même le rend « fait ».
 
-import type { Contexte, DateLocale, DemandeException, EngagementVerifie, Exception, Mesure, StatutEngagement } from './types';
+import type { Contexte, DateLocale, DemandeException, EngagementVerifie, Exception, Mesure, StatutEngagement, SuiviDesMesures } from './types';
 import { concerne, engagementEffectif, engagementsDuJour, exceptionsTriees, routineDuJour } from './journee';
-import { ajouterJours, dateLocale, jourSemaine, lireInstant } from './temps';
+import { ajouterJours, dateLocale, instantLocal, jourSemaine, lireInstant } from './temps';
 
 type Ajout = Extract<DemandeException, { type: 'ajoute' }>;
 
@@ -57,8 +57,13 @@ export function etiquettesVerifiees(config: Contexte['config'], exceptions: Exce
  * retiré ce jour-là) : `fait` si une mesure du type déclaré commence ce jour local ; sinon
  * `saute_declare` s'il a été retiré ; sinon `saute_non_declare` si le jour est passé ; sinon `a_faire`.
  * Un engagement facultatif ce jour-là, retiré ou passé sans être fait : `facultatif_non_fait`.
+ *
+ * `suivi` (12/12) : ce qu'on sait des sources. Un jour passé sans mesure n'est pas jugé si la
+ * source ne mesurait encore rien ce jour-là (il n'apparaît pas dans le résultat) ; il est
+ * `connecteur_inactif` si elle n'a pas synchronisé depuis la fin de ce jour. Sans `suivi`, tout
+ * jour passé sans mesure est jugé comme avant.
  */
-export function verifierEngagements(contexte: Contexte, mesures: Mesure[], du: DateLocale, au: DateLocale): EngagementVerifie[] {
+export function verifierEngagements(contexte: Contexte, mesures: Mesure[], du: DateLocale, au: DateLocale, suivi?: SuiviDesMesures): EngagementVerifie[] {
   const { config } = contexte;
   const maintenant = lireInstant(contexte.maintenant);
   const resultat: EngagementVerifie[] = [];
@@ -86,8 +91,17 @@ export function verifierEngagements(contexte: Contexte, mesures: Mesure[], du: D
       // L'engagement du jour fait foi (un facultatif déplacé le reste) ; retiré, c'est la configuration ou sa répétition.
       const obligatoire = present?.obligatoire ?? engagementEffectif(config, routine, id, jourSemaine(date))?.obligatoire ?? repetes.get(id)?.obligatoire ?? true;
       const retire = retraits.has(id);
+      const source = suivi?.[type];
+      if (!fait && passe && source) {
+        // Rien ne mesurait encore cet engagement ce jour-là : il n'est pas jugé.
+        if (source.depuis === null || date < dateLocale(lireInstant(source.depuis), routine.fuseau)) continue;
+      }
+      // La source n'a pas synchronisé depuis la fin de ce jour : sa mesure manque peut-être.
+      const finDuJour = instantLocal(ajouterJours(date, 1), 0, routine.fuseau);
+      const muette = source !== undefined && (source.synchronisee === null || lireInstant(source.synchronisee) < finDuJour);
       let statut: StatutEngagement;
       if (fait) statut = 'fait';
+      else if (passe && !retire && muette) statut = 'connecteur_inactif';
       else if (!obligatoire) statut = retire || passe ? 'facultatif_non_fait' : 'a_faire';
       else statut = retire ? 'saute_declare' : passe ? 'saute_non_declare' : 'a_faire';
       // Un engagement créé hors de la configuration garde son nom tel qu'il a été saisi.

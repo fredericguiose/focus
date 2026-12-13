@@ -491,7 +491,19 @@ export interface Mesure {
   etiquettes?: string[];
 }
 
-export type StatutEngagement = 'fait' | 'saute_declare' | 'saute_non_declare' | 'facultatif_non_fait' | 'a_faire';
+/**
+ * `connecteur_inactif` (12/12, Frédéric : « juste à regarder si les connecteurs sont toujours
+ * actifs ») : le jour est passé sans mesure, mais la source n'a pas synchronisé depuis ; rien ne
+ * permet de dire « sauté ».
+ */
+export type StatutEngagement = 'fait' | 'saute_declare' | 'saute_non_declare' | 'facultatif_non_fait' | 'a_faire' | 'connecteur_inactif';
+
+/**
+ * Ce qu'on sait de chaque source de mesures (12/12) : `depuis`, sa première mesure connue (null :
+ * elle n'en a jamais donné) et `synchronisee`, sa dernière synchronisation réussie (null : jamais).
+ * Sans cela, un jour d'avant le suivi ou un jour de panne se lisait « sauté ».
+ */
+export type SuiviDesMesures = Partial<Record<TypeMesure, { depuis: Instant | null; synchronisee: Instant | null }>>;
 
 export interface EngagementVerifie {
   date: DateLocale;
@@ -573,8 +585,8 @@ export interface Moteur {
   reportsDuCoucher(contexte: Contexte, du: DateLocale, au: DateLocale): ReportDuCoucher[];
   /** Détail de l'ouverture au prorata de la journée (vide si la config n'a pas de prorata, 02/12). */
   detailOuverture(contexte: Contexte, journee: Journee): DetailProrata[];
-  /** Engagements vérifiables prévus de `du` à `au` (dates incluses) et leur statut (§3.8). */
-  verifierEngagements(contexte: Contexte, mesures: Mesure[], du: DateLocale, au: DateLocale): EngagementVerifie[];
+  /** Engagements vérifiables prévus de `du` à `au` (dates incluses) et leur statut (§3.8). `suivi` : l'état des sources, pour ne pas juger ce qu'elles n'ont pas pu mesurer. */
+  verifierEngagements(contexte: Contexte, mesures: Mesure[], du: DateLocale, au: DateLocale, suivi?: SuiviDesMesures): EngagementVerifie[];
   /** Levers prévus et mesurés des jours finissant à `jusqua`, et leur écart (§3.1). */
   journalDesLevers(contexte: Contexte, jusqua: DateLocale, prevusFiges?: Record<DateLocale, Instant>, nbJours?: number): JournalDesLevers;
   /** Couchers prévus et endormissements mesurés des nuits finissant avant `jusqua`, et leur écart (§3.1). Affichage seul. */

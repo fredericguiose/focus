@@ -5,6 +5,7 @@ import {
   Dumbbell,
   Minus,
   TriangleAlert,
+  Unplug,
   X,
 } from "lucide-react";
 
@@ -26,7 +27,8 @@ type Etat =
   | "a_venir"
   | "saute_declare"
   | "saute_non_declare"
-  | "facultatif_non_fait";
+  | "facultatif_non_fait"
+  | "connecteur_inactif";
 
 const ETATS: Record<
   Etat,
@@ -61,6 +63,12 @@ const ETATS: Record<
     libelle: "Non faite (facultative)",
     icone: CircleDashed,
     classe: "bg-muted/60 text-muted-foreground border-border border-dashed",
+  },
+  // La source n'a pas synchronisé depuis ce jour : ni faite, ni sautée (12/12).
+  connecteur_inactif: {
+    libelle: "Connecteur inactif",
+    icone: Unplug,
+    classe: "bg-muted/60 text-muted-foreground border-avertissement/50 border-dashed",
   },
 };
 

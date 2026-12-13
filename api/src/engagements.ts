@@ -7,7 +7,7 @@ import { routineDuJour } from '../../core/src/journee';
 import { JOURS_SEMAINE } from '../../core/src/temps';
 import type { Contexte, DateLocale, JourSemaine, StatutEngagement, Verification } from '../../core/src/types';
 import { repetesDuJour, retraitsDuJour } from '../../core/src/verification';
-import { lireMesuresDesEngagements } from './coches';
+import { lireMesuresDesEngagements, lireSuiviDesMesures } from './coches';
 import { chargerContexte, exceptionsEntre } from './contexte';
 import type { Dependances, JetonAuthentifie } from './env';
 import { requeteInvalide } from './erreurs';
@@ -59,16 +59,18 @@ export async function moisDesEngagements(deps: Dependances, db: D1Database, jeto
   const debut = lundiDe(`${mois}-01`);
   const fin = ajouterJours(lundiDe(finDuMois(mois)), 6);
   // Le contexte ne garde que les exceptions récentes : celles de la période demandée sont relues.
-  const [exceptions, mesures, icones] = await Promise.all([
+  const [exceptions, mesures, icones, suivi] = await Promise.all([
     exceptionsEntre(db, jeton.utilisateur, debut, fin),
     lireMesuresDesEngagements(db, jeton.utilisateur, versInstant(debutJourLocal(ajouterJours(debut, -1), fuseau))),
     lireIcones(db, jeton.utilisateur),
+    lireSuiviDesMesures(db, jeton.utilisateur),
   ]);
   const contexte: Contexte = { ...charge.contexte, exceptions };
   const { config } = contexte;
   // Déclaré dans la configuration : nom avec une majuscule. Créé hors d'elle : tel qu'il a été saisi.
   const nomDe = (id: string) => (Object.hasOwn(config.engagements, id) ? id.charAt(0).toUpperCase() + id.slice(1) : id);
-  const verifies = new Map(deps.moteur.verifierEngagements(contexte, mesures, debut, fin).map((v) => [`${v.date}|${v.engagement}`, v.statut]));
+  // Un jour que la source ne mesurait pas encore n'est pas jugé : il s'affiche « passé », non mesuré.
+  const verifies = new Map(deps.moteur.verifierEngagements(contexte, mesures, debut, fin, suivi).map((v) => [`${v.date}|${v.engagement}`, v.statut]));
 
   const jours = [];
   for (let date = debut; date <= fin; date = ajouterJours(date, 1)) {

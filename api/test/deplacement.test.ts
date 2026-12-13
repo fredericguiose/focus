@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { client, creerJeton, Horloge, installerConfig, MARDI } from './aides';
+import { client, creerJeton, Horloge, installerConfig, MARDI, sourcesActives } from './aides';
 
 const RAISON = 'La salle est fermée mercredi pour travaux, je reporte la séance à samedi matin.';
 const nombre = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM exceptions').first<{ n: number }>())!.n;
@@ -25,6 +25,8 @@ describe('déplacer un engagement (12/12)', () => {
       `INSERT INTO mesures (utilisateur, type, source, cle, debut, fin, valeur, recu_le) VALUES
        ('alice', 'seance', 'hevy', 'a', '2026-11-02T05:10:00Z', '2026-11-02T06:10:00Z', 60, '2026-11-02T07:00:00Z')`,
     ).run();
+    // Hevy synchronise jusqu'au dimanche : une séance manquée se juge « sautée ».
+    await sourcesActives('2026-11-08T09:00:00Z');
   });
   const deplacement = { type: 'deplace', date: '2026-11-04', vers: '2026-11-07', engagement: 'sport', heure: '09:00' };
   const jour = async (date: string) => ((await api.get('/v1/engagements', web)).corps.jours as Jour[]).find((j) => j.date === date)!;

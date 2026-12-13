@@ -1,4 +1,4 @@
-import { Check, Circle, CircleDashed, Dot, type LucideIcon, Minus, X } from 'lucide-react';
+import { Check, Circle, CircleDashed, Dot, type LucideIcon, Minus, Unplug, X } from 'lucide-react';
 
 import type { EngagementAuCalendrier, EtatEngagement } from '@/api/contrat';
 
@@ -19,6 +19,8 @@ export const ETATS: Record<EtatAffiche, { libelle: string; icone: LucideIcon; te
   retire: { libelle: 'Retiré', icone: Minus, texte: 'text-muted-foreground', pastille: 'text-muted-foreground', point: 'border-muted-foreground/50 border', barre: true },
   saute_declare: { libelle: 'Retiré à l’avance', icone: Minus, texte: 'text-muted-foreground', pastille: 'text-muted-foreground', point: 'border-muted-foreground/50 border', barre: true },
   saute_non_declare: { libelle: 'Sauté', icone: X, texte: 'text-destructive', pastille: 'bg-destructive/10 text-destructive dark:bg-destructive/20', point: 'bg-destructive' },
+  // La source (Hevy, Todoist) n'a pas synchronisé depuis ce jour : ni fait, ni sauté.
+  connecteur_inactif: { libelle: 'Connecteur inactif', icone: Unplug, texte: 'text-muted-foreground', pastille: 'text-muted-foreground border-avertissement/50 border border-dashed', point: 'border-avertissement/70 border border-dashed' },
   facultatif_non_fait: { libelle: 'Non fait (facultatif)', icone: CircleDashed, texte: 'text-muted-foreground', pastille: 'text-muted-foreground border border-dashed', point: 'border-muted-foreground/50 border border-dashed' },
 };
 

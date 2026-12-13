@@ -293,7 +293,8 @@ export interface EngagementDemain {
  * fait ; sauté et déclaré (exception « retire ») ; sauté sans le dire ; facultatif et non fait
  * (jamais compté dans les sautés) ; pas encore fait (aujourd'hui ou à venir).
  */
-export type StatutEngagement = 'fait' | 'saute_declare' | 'saute_non_declare' | 'facultatif_non_fait' | 'a_faire';
+/** `connecteur_inactif` (12/12) : jour passé sans mesure, mais la source n'a pas synchronisé depuis : rien ne dit « sauté ». */
+export type StatutEngagement = 'fait' | 'saute_declare' | 'saute_non_declare' | 'facultatif_non_fait' | 'a_faire' | 'connecteur_inactif';
 
 /** Un engagement vérifié par une mesure (ex. séance Hevy) un jour où il était prévu. */
 export interface EngagementVerifie {

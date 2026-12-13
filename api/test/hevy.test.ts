@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type ClientHevy, creerClientHevy, debutDeLecture, ErreurHevy, type SeanceHevy } from '../src/hevy';
 import { executerTachesPlanifiees } from '../src/planifie';
-import { Horloge, client, configExemple, creerJeton, installerConfig } from './aides';
+import { Horloge, client, configExemple, creerJeton, installerConfig, sourcesActives } from './aides';
 
 const CLE = 'cle-factice';
 const workout = (id: string, start: string, minutes = 60) => ({
@@ -155,6 +155,7 @@ describe('GET /v1/statut : engagements vérifiés', () => {
        ('alice', 'seance', 'hevy', 'a', '2026-11-02T05:10:00Z', '2026-11-02T06:10:00Z', 60, '2026-11-02T07:00:00Z'),
        ('alice', 'seance', 'hevy', 'b', '2026-10-30T05:10:00Z', '2026-10-30T06:10:00Z', 60, '2026-10-30T07:00:00Z')`,
     ).run();
+    await sourcesActives('2026-11-06T14:00:00Z');
     const web = await creerJeton('interface', 'web');
     const r = await client(horloge).get('/v1/statut', web);
     expect(r.corps.aujourdhui).toBe('2026-11-06');
@@ -165,7 +166,32 @@ describe('GET /v1/statut : engagements vérifiés', () => {
       { date: '2026-11-06', engagement: 'sport', nom: 'Sport', statut: 'a_faire' },
     ]);
     expect(r.corps.sautes_semaine).toBe(1);
-    expect(r.corps.seances_mesurees).toBeNull();
+    expect(r.corps.seances_mesurees).toEqual({ derniere_synchro: '2026-11-06T14:00:00Z', erreur: null });
+  });
+
+  it('connecteur inactif (12/12) : sans synchronisation depuis ce jour, il n’est pas « sauté » ; avant la première mesure, rien n’est jugé', async () => {
+    const horloge = Horloge.a('2026-11-06T15:00:00Z'); // vendredi 16:00
+    await installerConfig(configExemple());
+    // Première séance jamais reçue : lundi 2. Hevy n'a plus synchronisé depuis mardi 3.
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO mesures (utilisateur, type, source, cle, debut, fin, valeur, recu_le) VALUES
+         ('alice', 'seance', 'hevy', 'a', '2026-11-02T05:10:00Z', '2026-11-02T06:10:00Z', 60, '2026-11-02T07:00:00Z')`,
+      ),
+      env.DB.prepare(`INSERT INTO cache_todoist (utilisateur, cle, valeur, maj_le) VALUES ('alice', 'synchro_hevy', ?, ?)`).bind(
+        JSON.stringify({ tentee_le: '2026-11-06T14:00:00Z', reussie_le: '2026-11-03T07:00:00Z', erreur: 'cle_hevy_refusee', seances: 0 }),
+        '2026-11-06T14:00:00Z',
+      ),
+    ]);
+    const web = await creerJeton('interface', 'web');
+    const r = await client(horloge).get('/v1/statut', web);
+    // Vendredi 30 oct. : avant la première mesure, pas jugé. Mercredi 4 : Hevy muet, pas « sauté ».
+    expect(r.corps.engagements_verifies).toEqual([
+      { date: '2026-11-02', engagement: 'sport', nom: 'Sport', statut: 'fait' },
+      { date: '2026-11-04', engagement: 'sport', nom: 'Sport', statut: 'connecteur_inactif' },
+      { date: '2026-11-06', engagement: 'sport', nom: 'Sport', statut: 'a_faire' },
+    ]);
+    expect(r.corps.sautes_semaine).toBe(0);
   });
 
   it('engagement facultatif non fait : « facultatif_non_fait », hors des sautés', async () => {
@@ -173,6 +199,7 @@ describe('GET /v1/statut : engagements vérifiés', () => {
     const config = configExemple();
     config.engagements.sport = { ...config.engagements.sport!, obligatoire: false };
     await installerConfig(config);
+    await sourcesActives('2026-11-06T14:00:00Z');
     const web = await creerJeton('interface', 'web');
     const r = await client(horloge).get('/v1/statut', web);
     expect(r.corps.engagements_verifies.filter((e: { date: string }) => e.date >= '2026-11-02')).toEqual([

@@ -118,3 +118,17 @@ export function client(horloge: Horloge, surcharges: Partial<Moteur> = {}, todoi
     post: (chemin: string, jeton?: string, corps: unknown = {}) => appeler('POST', chemin, jeton, corps),
   };
 }
+
+/**
+ * Les sources de mesures (Hevy, Todoist) mesurent depuis longtemps et ont synchronisé à
+ * `synchronisee` : un jour passé sans mesure se juge alors « sauté ». Sans cela (12/12), rien n'est
+ * jugé avant la première mesure, et un jour que la source n'a pas pu relire est « connecteur inactif ».
+ */
+export async function sourcesActives(synchronisee: string, depuis = '2026-09-01T05:00:00Z'): Promise<void> {
+  const etat = (extra: object) => JSON.stringify({ tentee_le: synchronisee, reussie_le: synchronisee, erreur: null, ...extra });
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO mesures (utilisateur, type, source, cle, debut, fin, valeur, recu_le) VALUES ('alice', 'seance', 'hevy', 'premiere', ?, ?, 60, ?)`).bind(depuis, depuis, depuis),
+    env.DB.prepare(`INSERT INTO mesures (utilisateur, type, source, cle, debut, fin, valeur, details, recu_le) VALUES ('alice', 'coche', 'todoist', 'premiere', ?, NULL, NULL, '{"etiquettes":[]}', ?)`).bind(depuis, depuis),
+    env.DB.prepare(`INSERT INTO cache_todoist (utilisateur, cle, valeur, maj_le) VALUES ('alice', 'synchro_hevy', ?, ?), ('alice', 'synchro_todoist', ?, ?)`).bind(etat({ seances: 0 }), synchronisee, etat({}), synchronisee),
+  ]);
+}

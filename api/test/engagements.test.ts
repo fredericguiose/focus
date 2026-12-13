@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { client, creerJeton, Horloge, installerConfig, MARDI } from './aides';
+import { client, creerJeton, Horloge, installerConfig, MARDI, sourcesActives } from './aides';
 
 const RAISON = 'Séance déplacée à samedi parce que la salle est fermée mercredi pour travaux.';
 
@@ -22,6 +22,7 @@ describe('GET /v1/engagements (mois, page Engagements)', () => {
       `INSERT INTO mesures (utilisateur, type, source, cle, debut, fin, valeur, recu_le) VALUES
        ('alice', 'seance', 'hevy', 'a', '2026-11-02T05:10:00Z', '2026-11-02T06:10:00Z', 60, '2026-11-02T07:00:00Z')`,
     ).run();
+    await sourcesActives(MARDI.matin);
   });
   const etats = (jour: Jour) => Object.fromEntries(jour.engagements.map((e) => [e.id, e.etat]));
   const jour = (corps: { jours: Jour[] }, date: string) => corps.jours.find((j) => j.date === date)!;
@@ -48,6 +49,15 @@ describe('GET /v1/engagements (mois, page Engagements)', () => {
     ]);
     // Un engagement de la configuration ne s'arrête pas depuis la page : il n'a pas de répétition à lui.
     expect(jour(r.corps, '2026-11-04').engagements[0]).toMatchObject({ repete: null, suivi: { mesure: 'seance', etiquette: null } });
+  });
+
+  it('avant la première mesure de la source, un jour passé n’est pas jugé : il s’affiche « passé », non mesuré', async () => {
+    // Une seule séance connue (lundi 2 nov.), posée dans une base sans mesure plus ancienne.
+    await env.DB.prepare(`DELETE FROM mesures WHERE cle = 'premiere'`).run();
+    const r = await api.get('/v1/engagements', web);
+    // Vendredi 30 oct. : la routine prévoit le sport, mais rien ne le mesurait encore.
+    expect(etats(jour(r.corps, '2026-10-30'))).toMatchObject({ sport: 'passe' });
+    expect(etats(jour(r.corps, '2026-11-02'))).toMatchObject({ sport: 'fait' });
   });
 
   it('icône d’un engagement (12/12) : choisie dans l’interface, rendue avec le mois, retirée par null', async () => {

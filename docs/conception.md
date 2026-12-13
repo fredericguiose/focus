@@ -475,6 +475,16 @@ plus ceux qu'une exception `retire` a enlevés ce jour-là) → `{ date, engagem
 3. sinon `saute_declare` si une exception `retire` le concernait ce jour-là ;
 4. sinon `saute_non_declare` si D est passé (date locale de maintenant > D) ;
 5. sinon `a_faire`.
+**Ce que les sources ont pu mesurer** (12/12, « juste à regarder si les connecteurs sont toujours
+actifs ») : `verifierEngagements` reçoit `suivi`, par type de mesure `{ depuis, synchronisee }` :
+la première mesure connue de la source et sa dernière synchronisation réussie (l'API les lit dans
+`mesures` et dans les états `synchro_hevy` / `synchro_todoist`). Un jour passé sans mesure :
+- avant `depuis` (ou si la source n'a jamais rien donné) : il n'est pas jugé, il n'apparaît pas
+  dans le résultat (la page Engagements l'affiche « passé », non mesuré) ;
+- si la source n'a pas synchronisé depuis la fin de ce jour : `connecteur_inactif`, jamais
+  « sauté » ; il ne compte ni dans `sautes_semaine` ni dans le compte du mois ;
+- sinon `saute_non_declare` comme avant. Une mesure reçue (`fait`) et un retrait déclaré
+  (`saute_declare`) font toujours foi.
 La preuve d'un engagement est celle de la configuration, à défaut celle que l'ajout porte lui-même
 (12/12, engagement créé hors de la configuration). Un engagement répété retiré un jour compte comme
 un engagement de la routine retiré (`saute_declare`) ; une répétition arrêtée n'est plus due.

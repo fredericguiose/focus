@@ -1,11 +1,11 @@
 // Planning d'un appareil (§4.3), statut pour l'interface, tâches du jour, raison d'un blocage.
-import type { ActionsIphone, ActionsPc, Config, Contexte, DateLocale, FaitsTodoist, EngagementPrevu, JournalDesCouchers, JournalDesLevers, Journee, Mesure, Moteur, Segment, SortieMode } from '../../core/src/types';
+import type { ActionsIphone, ActionsPc, Config, Contexte, DateLocale, FaitsTodoist, EngagementPrevu, JournalDesCouchers, JournalDesLevers, Journee, Mesure, Moteur, Segment, SortieMode, SuiviDesMesures } from '../../core/src/types';
 import { tachesQuiRetiennent } from '../../core/src/conditions';
 import { dettesHebdomadaires, lundiDe, nuitsDeLaSemaine, SEMAINES_DE_BILAN, semaineAffichee } from '../../core/src/dette';
 import { JOURS_DU_JOURNAL_DES_LEVERS } from '../../core/src/levers';
 import { JOURS_SEMAINE, jourSemaine } from '../../core/src/temps';
 import { etatSynchroAgenda } from './agenda';
-import { lireMesuresDesEngagements } from './coches';
+import { lireMesuresDesEngagements, lireSuiviDesMesures } from './coches';
 import { etatSynchroHevy } from './hevy';
 import { usagesDesEtiquettes } from './planifie';
 import { CLES_CALCUL, ecrireCalcul, lireCalcul } from './cache';
@@ -360,9 +360,9 @@ export const JOURS_VERIFIES = 7;
  * Engagements vérifiés (§4.6) : les 7 derniers jours, aujourd'hui et le reste de la semaine en
  * cours (à venir) ; `sautes_semaine` compte les sautés, déclarés ou non, du lundi à aujourd'hui.
  */
-export function engagementsVerifies(moteur: Moteur, contexte: Contexte, mesures: Mesure[], aujourdhui: string) {
+export function engagementsVerifies(moteur: Moteur, contexte: Contexte, mesures: Mesure[], aujourdhui: string, suivi?: SuiviDesMesures) {
   const lundi = lundiDe(aujourdhui);
-  const liste = moteur.verifierEngagements(contexte, mesures, ajouterJours(aujourdhui, -JOURS_VERIFIES), ajouterJours(lundi, 6));
+  const liste = moteur.verifierEngagements(contexte, mesures, ajouterJours(aujourdhui, -JOURS_VERIFIES), ajouterJours(lundi, 6), suivi);
   return {
     aujourdhui,
     engagements_verifies: liste.map((e) => ({ date: e.date, engagement: e.engagement, nom: e.nom, statut: e.statut })),
@@ -426,7 +426,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
   const { config } = contexte;
   const journee = deps.moteur.journeeCourante(contexte);
   const jourCivil = dateLocale(maintenant, journee.fuseau);
-  const [pings, etiquettes, sessions, cumuls, sommeil, synchro, seances, synchroSeances, figes, agenda] = await Promise.all([
+  const [pings, etiquettes, sessions, cumuls, sommeil, synchro, seances, synchroSeances, figes, agenda, suivi] = await Promise.all([
     db
       .prepare(
         `SELECT nom, MAX(vu_le) AS vu_le FROM appareils
@@ -443,6 +443,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     etatSynchroHevy(db, jeton.utilisateur),
     prevusFiges(db, jeton.utilisateur, ajouterJours(journee.date, -JOURS_DU_JOURNAL_DES_LEVERS - 1)),
     etatSynchroAgenda(db, jeton.utilisateur),
+    lireSuiviDesMesures(db, jeton.utilisateur),
   ]);
   const vuLe = new Map(pings.results.map((p) => [p.nom, p.vu_le]));
   const phase = phaseDe(journee, maintenant);
@@ -476,7 +477,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     sommeil_mesure: synchro,
     levers: vueLevers(deps.moteur.journalDesLevers(contexte, journee.date, figes.levers)),
     couchers: vueCouchers(deps.moteur.journalDesCouchers(contexte, journee.date, lues.endormissements, figes.couchers)),
-    ...engagementsVerifies(deps.moteur, contexte, seances, jourCivil),
+    ...engagementsVerifies(deps.moteur, contexte, seances, jourCivil, suivi),
     seances_mesurees: synchroSeances,
     agenda,
     appareils: Object.entries(config.appareils).map(([nom, def]) => {

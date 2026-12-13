@@ -2,7 +2,8 @@
 // déclarés `verification: { mesure: coche, etiquette: … }` (12/12 : maths, planning). Même rôle que
 // hevy.ts pour les séances : l'adaptateur remplit `mesures`, le moteur ne connaît que la règle.
 
-import type { Mesure } from '../../core/src/types';
+import type { Mesure, SuiviDesMesures } from '../../core/src/types';
+import { CLES_CACHE, lireCaches } from './contexte';
 import type { Coche } from './todoist';
 import { versInstant } from './temps';
 
@@ -47,4 +48,25 @@ export async function lireMesuresDesEngagements(db: D1Database, utilisateur: str
     }
     return { type: l.type, debut: l.debut, fin: l.fin, etiquettes };
   });
+}
+
+/**
+ * Ce que les sources ont pu mesurer (12/12) : la première mesure connue de chaque type (rien n'est
+ * jugé avant) et la dernière synchronisation réussie de sa source (au-delà, « connecteur inactif »
+ * et non « sauté »). Séances : Hevy ; coches : Todoist.
+ */
+export async function lireSuiviDesMesures(db: D1Database, utilisateur: string): Promise<SuiviDesMesures> {
+  const [premieres, etats] = await Promise.all([
+    db
+      .prepare(`SELECT type, MIN(debut) AS depuis FROM mesures WHERE utilisateur = ? AND type IN ('seance', 'coche') GROUP BY type`)
+      .bind(utilisateur)
+      .all<{ type: 'seance' | 'coche'; depuis: string | null }>(),
+    lireCaches(db, utilisateur, [CLES_CACHE.synchroHevy, CLES_CACHE.synchroTodoist]),
+  ]);
+  const depuis = (type: 'seance' | 'coche') => premieres.results.find((l) => l.type === type)?.depuis ?? null;
+  const reussie = (cle: string) => (etats[cle] as { reussie_le?: string | null } | undefined)?.reussie_le ?? null;
+  return {
+    seance: { depuis: depuis('seance'), synchronisee: reussie(CLES_CACHE.synchroHevy) },
+    coche: { depuis: depuis('coche'), synchronisee: reussie(CLES_CACHE.synchroTodoist) },
+  };
 }

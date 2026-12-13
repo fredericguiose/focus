@@ -120,3 +120,47 @@ describe('verifierEngagements', () => {
     });
   });
 });
+
+describe('ce que les sources ont pu mesurer (12/12)', () => {
+  // Sport : lun/mer/ven. Lundi 2, mercredi 4 et vendredi 6 nov. passés sans séance ; on est samedi 7.
+  const SAMEDI = '2026-11-07T10:00:00Z';
+  const juger = (suivi: Parameters<typeof verifierEngagements>[4], mesures: Mesure[] = []) =>
+    verifierEngagements(contexte(SAMEDI), mesures, '2026-11-02', '2026-11-06', suivi).map((e) => [e.date, e.statut]);
+
+  it('sans information sur les sources, tout jour passé sans mesure est sauté (comme avant)', () => {
+    expect(juger(undefined).map(([, s]) => s)).toEqual(['saute_non_declare', 'saute_non_declare', 'saute_non_declare']);
+  });
+
+  it('avant la première mesure connue de la source, rien n’est jugé', () => {
+    // Première séance jamais reçue : jeudi 5 au matin. Lundi 2 et mercredi 4 sont d'avant : pas jugés.
+    const suivi = { seance: { depuis: '2026-11-05T05:10:00Z', synchronisee: '2026-11-07T09:00:00Z' } };
+    expect(juger(suivi)).toEqual([['2026-11-06', 'saute_non_declare']]);
+    // Une source qui n'a jamais rien donné ne juge rien.
+    expect(juger({ seance: { depuis: null, synchronisee: '2026-11-07T09:00:00Z' } })).toEqual([]);
+  });
+
+  it('la source n’a pas synchronisé depuis la fin du jour : « connecteur inactif », pas « sauté »', () => {
+    // Dernière synchronisation réussie : jeudi 5 à 08:00. Lundi et mercredi sont couverts, vendredi non.
+    const suivi = { seance: { depuis: '2026-10-01T05:00:00Z', synchronisee: '2026-11-05T07:00:00Z' } };
+    expect(juger(suivi)).toEqual([
+      ['2026-11-02', 'saute_non_declare'],
+      ['2026-11-04', 'saute_non_declare'],
+      ['2026-11-06', 'connecteur_inactif'],
+    ]);
+    // Jamais synchronisée : aucun jour passé n'est « sauté ».
+    expect(juger({ seance: { depuis: '2026-10-01T05:00:00Z', synchronisee: null } }).map(([, s]) => s)).toEqual(['connecteur_inactif', 'connecteur_inactif', 'connecteur_inactif']);
+  });
+
+  it('une mesure reçue fait foi, un retrait déclaré aussi, quelle que soit la source', () => {
+    const suivi = { seance: { depuis: '2026-11-02T05:10:00Z', synchronisee: '2026-11-03T07:00:00Z' } };
+    const retire = contexte(SAMEDI, { exceptions: [retrait('2026-11-06')] });
+    const r = verifierEngagements(retire, [seance('2026-11-02T05:10:00Z')], '2026-11-02', '2026-11-06', suivi).map((e) => e.statut);
+    expect(r).toEqual(['fait', 'connecteur_inactif', 'saute_declare']);
+  });
+
+  it('aujourd’hui et les jours à venir restent « à faire »', () => {
+    const suivi = { seance: { depuis: null, synchronisee: null } };
+    const r = verifierEngagements(contexte(MERCREDI), [], '2026-11-04', '2026-11-06', suivi).map((e) => e.statut);
+    expect(r).toEqual(['a_faire', 'a_faire']);
+  });
+});
