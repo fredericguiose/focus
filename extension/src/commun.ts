@@ -153,3 +153,26 @@ export async function rafraichirPlanning(domaine?: string): Promise<ReponseRafra
     return { ok: false, erreur: 'service_worker', message: e instanceof Error ? e.message : String(e) };
   }
 }
+
+// Client PC (focusd) : canal de boucle locale, port par défaut de clients/pc/internal/config.
+
+const CLIENT_PC = 'http://127.0.0.1:47600';
+
+/**
+ * Demande à focusd de relire le planning et de l'appliquer tout de suite (fichier hosts), au lieu
+ * d'attendre son prochain passage (30 s). Rend vrai quand c'est fait ; faux si focusd ne répond
+ * pas (arrêté, ancienne version, autre port) : l'appelant garde alors le parcours manuel.
+ */
+export async function reveillerClientPc(): Promise<boolean> {
+  try {
+    const r = await fetch(`${CLIENT_PC}/rafraichir`, {
+      method: 'POST',
+      headers: { 'X-Focus-Agent': '1' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}

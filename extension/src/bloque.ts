@@ -4,13 +4,13 @@ import { echeanceLisible, infoMode, initiale, raisonDetaillee } from './affichag
 import {
   ErreurApi,
   type Reglages,
-  type ReponseBlocage,
   type ReponseRafraichir,
   type TacheSession,
   appeler,
   demanderBlocage,
   lireReglages,
   rafraichirPlanning,
+  reveillerClientPc,
   versErreurApi,
 } from './commun.js';
 
@@ -30,9 +30,8 @@ const listeTaches = element<HTMLDivElement>('taches');
 const boutonOuvrir = element<HTMLButtonElement>('ouvrir');
 const boutonAnnuler = element<HTMLButtonElement>('annuler');
 const compte = element<HTMLSpanElement>('compte');
-const zoneAjout = element<HTMLDivElement>('ajout');
-const boutonAjouter = element<HTMLButtonElement>('ajouter');
 const zoneSucces = element<HTMLDivElement>('succes');
+const noteAttente = element<HTMLParagraphElement>('note-attente');
 
 /** Seules les adresses web sont rouvertes : jamais un `javascript:` venu de l'URL de la page. */
 function urlDOrigine(): URL | null {
@@ -135,7 +134,7 @@ function afficherRaison(raison: string | null) {
 
 // ─── Session ────────────────────────────────────────────────────────────────────────────────
 
-function afficherTaches(taches: TacheSession[], choisir: (id: string) => void) {
+function afficherTaches(taches: TacheSession[], enSession: Map<string, string>, choisir: (id: string) => void) {
   listeTaches.replaceChildren();
   if (taches.length === 0) {
     const vide = document.createElement('p');
@@ -145,8 +144,11 @@ function afficherTaches(taches: TacheSession[], choisir: (id: string) => void) {
     return;
   }
   const maintenant = Date.now();
-  for (const t of taches) {
-    const eligible = Date.parse(t.eligible_le) <= maintenant;
+  // Les tâches qui ont déjà une session ouverte d'abord : y ajouter l'app est le geste le plus courant.
+  const triees = [...taches].sort((a, b) => Number(enSession.has(b.id)) - Number(enSession.has(a.id)));
+  for (const t of triees) {
+    const ouverte = enSession.has(t.id);
+    const eligible = ouverte || Date.parse(t.eligible_le) <= maintenant;
     const ligne = document.createElement('label');
     if (!eligible) ligne.className = 'inactive';
     const radio = document.createElement('input');
@@ -160,34 +162,55 @@ function afficherTaches(taches: TacheSession[], choisir: (id: string) => void) {
     nom.textContent = t.nom;
     const info = document.createElement('span');
     info.className = 'info';
-    info.textContent = eligible ? t.priorite.toUpperCase() : `dès ${echeanceLisible(new Date(t.eligible_le), new Date())}`;
+    info.textContent = ouverte ? 'session en cours' : eligible ? t.priorite.toUpperCase() : `dès ${echeanceLisible(new Date(t.eligible_le), new Date())}`;
     ligne.append(radio, nom, info);
     listeTaches.append(ligne);
   }
 }
 
-async function preparerSession(reglages: Reglages, blocage: ReponseBlocage, app: { id: string; nom: string }, domaine: string) {
+/** Session ouverte sur cet appareil, par tâche, d'après le planning que garde le service worker. */
+async function sessionsParTache(): Promise<Map<string, string>> {
+  const resultat = new Map<string, string>();
+  try {
+    const lu = await chrome.storage.session.get('planning');
+    const sessions = (lu.planning as { planning?: { sessions?: { id: string; tache?: { id: string } | null }[] } } | undefined)?.planning?.sessions ?? [];
+    for (const s of sessions) if (s.tache) resultat.set(s.tache.id, s.id);
+  } catch {
+    // Planning illisible : tout s'ouvre comme une nouvelle session, l'API redirige vers l'ajout.
+  }
+  return resultat;
+}
+
+async function preparerSession(reglages: Reglages, app: { id: string; nom: string }, url: URL, domaine: string) {
   sectionSession.hidden = false;
   aideSession.textContent = `Débloque ${app.nom} le temps d'une tâche du jour. Une question viendra vérifier qu'elle avance.`;
-  boutonAjouter.textContent = `Ajouter ${app.nom} à la session ouverte`;
 
   let tacheId: string | null = null;
   let minuterie: number | null = null;
-  let sessionOuverte: string | null = blocage.session?.id ?? null;
 
-  const { taches } = await appeler<{ taches: TacheSession[] }>(reglages, 'GET', '/v1/taches');
-  afficherTaches(taches, (id) => {
+  // Un seul bouton (12/12) : « Ouvrir la session » (10 s d'attente), ou « Ajouter à la session en
+  // cours » (gratuit, immédiat) quand la tâche choisie a déjà une session sur cet appareil.
+  const [{ taches }, enSession] = await Promise.all([appeler<{ taches: TacheSession[] }>(reglages, 'GET', '/v1/taches'), sessionsParTache()]);
+  const sessionChoisie = () => (tacheId ? (enSession.get(tacheId) ?? null) : null);
+  afficherTaches(taches, enSession, (id) => {
     tacheId = id;
     boutonOuvrir.disabled = false;
+    boutonOuvrir.textContent = sessionChoisie() ? `Ajouter ${app.nom} à la session en cours` : 'Ouvrir la session';
+    noteAttente.hidden = sessionChoisie() !== null;
   });
 
   async function reussite(texte: string) {
     boutonOuvrir.disabled = true;
-    zoneAjout.hidden = true;
     listeTaches.querySelectorAll('input').forEach((i) => (i.disabled = true));
-    // Relire le planning tout de suite : l'extension cesse de rediriger sans attendre la minute.
-    const r = await rafraichirPlanning(domaine);
+    // Relire le planning tout de suite (l'extension cesse de rediriger) et demander au client PC
+    // d'appliquer le sien sans attendre son prochain passage : la page se rouvre alors seule.
+    message(zoneSucces, `${texte} Déblocage de ${app.nom}…`);
+    const [r, applique] = await Promise.all([rafraichirPlanning(domaine), reveillerClientPc()]);
     const debloque = r.ok && r.bloque === false;
+    if (debloque && applique) {
+      location.replace(url.href);
+      return;
+    }
     message(zoneSucces, `${texte} ${debloque ? `${app.nom} est débloqué` : `${app.nom} sera débloqué`} : le PC l'applique dans la minute, puis « Réessayer ».`);
     boutonReessayer.classList.add('primaire');
   }
@@ -200,25 +223,43 @@ async function preparerSession(reglages: Reglages, blocage: ReponseBlocage, app:
     boutonOuvrir.hidden = false;
   }
 
+  async function ajouterALaSession(session: string) {
+    await appeler(reglages, 'POST', `/v1/sessions/${encodeURIComponent(session)}/apps`, { app: app.id });
+    await reussite(`${app.nom} ajouté à la session ouverte.`);
+  }
+
   async function envoyer() {
     if (!tacheId) return;
     boutonOuvrir.disabled = true;
     try {
-      await appeler(reglages, 'POST', '/v1/sessions', { appareil: reglages.appareil, tache_id: tacheId, apps: [app.id] });
+      try {
+        await appeler(reglages, 'POST', '/v1/sessions', { appareil: reglages.appareil, tache_id: tacheId, apps: [app.id] });
+      } catch (e) {
+        // Session déjà ouverte pour cette tâche (par Claude Code, la web app…) : l'ajout y est
+        // gratuit, on le fait au lieu d'afficher une erreur et un second bouton (12/12).
+        const erreur = versErreurApi(e);
+        if (erreur.erreur !== 'session_deja_ouverte' || typeof erreur.details.session_id !== 'string') throw e;
+        await ajouterALaSession(erreur.details.session_id);
+        return;
+      }
       await reussite('Session ouverte.');
     } catch (e) {
-      const erreur = versErreurApi(e);
-      afficherErreur(erreur);
+      afficherErreur(versErreurApi(e));
       boutonOuvrir.disabled = false;
-      if (erreur.erreur === 'session_deja_ouverte' && typeof erreur.details.session_id === 'string') {
-        sessionOuverte = erreur.details.session_id;
-        zoneAjout.hidden = false;
-      }
     }
   }
 
   boutonOuvrir.addEventListener('click', () => {
     afficherErreur(null);
+    const session = sessionChoisie();
+    if (session) {
+      boutonOuvrir.disabled = true;
+      ajouterALaSession(session).catch((e: unknown) => {
+        afficherErreur(versErreurApi(e));
+        boutonOuvrir.disabled = false;
+      });
+      return;
+    }
     const echeance = Date.now() + ATTENTE_OUVERTURE_S * 1000;
     boutonOuvrir.hidden = true;
     boutonAnnuler.hidden = false;
@@ -234,21 +275,6 @@ async function preparerSession(reglages: Reglages, blocage: ReponseBlocage, app:
     minuterie = window.setInterval(tic, 200);
   });
   boutonAnnuler.addEventListener('click', arreterCompte);
-
-  // Ajouter une app à une session déjà ouverte est gratuit (§4.2) : pas d'attente.
-  boutonAjouter.addEventListener('click', async () => {
-    if (!sessionOuverte) return;
-    boutonAjouter.disabled = true;
-    afficherErreur(null);
-    try {
-      await appeler(reglages, 'POST', `/v1/sessions/${encodeURIComponent(sessionOuverte)}/apps`, { app: app.id });
-      await reussite(`${app.nom} ajouté à la session ouverte.`);
-    } catch (e) {
-      afficherErreur(versErreurApi(e));
-    } finally {
-      boutonAjouter.disabled = false;
-    }
-  });
 }
 
 // ─── Réessayer ──────────────────────────────────────────────────────────────────────────────
@@ -331,7 +357,7 @@ async function demarrer() {
     element('sessions-interdites').hidden = false;
   } else if (detail?.app && sessions === 'autorisees') {
     try {
-      await preparerSession(reglages, detail, detail.app, domaine);
+      await preparerSession(reglages, detail.app, url, domaine);
     } catch (e) {
       afficherErreur(versErreurApi(e));
     }
