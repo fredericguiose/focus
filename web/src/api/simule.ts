@@ -3,6 +3,7 @@
 // journée simulée suive celle de la personne qui développe. Ce n'est pas le moteur : seules les
 // règles visibles par l'interface (§3.4 exceptions, §4.5 sessions) sont reproduites, simplifiées.
 import { dettesHebdomadaires, nuitsDeLaSemaine, SEMAINES_DE_BILAN, semaineAffichee } from '../../../core/src/dette';
+import { memePhrase } from '../../../core/src/exceptions';
 import { dateCourte, JOURS_SEMAINE, jourSemaine } from '../../../core/src/temps';
 import type { DateLocale, HeureLocale } from '../../../core/src/types';
 import { RAISON_MIN, longueurRaison } from '@/lib/decisionNuit';
@@ -192,7 +193,16 @@ export interface OptionsSimulation {
   etiquettesManquantes?: string[];
   /** Arrêts de Focus cette semaine (`?arrets=1`) : l'alerte s'affiche, avec une nuit coupée et un arrêt sans trace. */
   arrets?: boolean;
+  /**
+   * Règles de nuit du 12/12 (`sommeil.nuit` de la configuration) : le coucher recule encore après le
+   * verrou, par pas de 30 min, et on peut renoncer au coucher (mode « −6 h »). Sans l'option : règles
+   * du 02/12 (une nuit commencée ne se rouvre plus).
+   */
+  nuit?: boolean;
 }
+
+/** Valeurs de `sommeil.nuit` dans la simulation. */
+const NUIT_SIMULEE = { pasMaxMin: 30, raisonVerrou: 100, raisonSousPlancher: 200, retirables: ['sport'] };
 
 /** Faits Todoist que les conditions des modes lisent (§2.6), figés dans la simulation. */
 export interface FaitsSimules {
@@ -209,6 +219,7 @@ const FAITS_PAR_PHASE: Record<Phase, FaitsSimules> = {
   journee: { planningFait: false, prioritairesRestantes: 2, recapFait: true },
   soiree: { planningFait: true, prioritairesRestantes: 2, recapFait: true },
   nuit: FAITS_PAR_DEFAUT,
+  sans_coucher: FAITS_PAR_DEFAUT,
 };
 /** La journée verrouillée ne concerne que les PC, comme dans l'exemple de config. */
 const APPAREILS_MATIN: TypeAppareil[] = ['pc_linux', 'pc_windows'];
@@ -271,7 +282,7 @@ function fuseauDuNavigateur(): string {
 }
 
 function nuitDe(demande: DemandeException): DateLocale {
-  return demande.type === 'coucher' || demande.type === 'avancer_coucher' ? demande.nuit : ajouterJours(demande.date, -1);
+  return 'nuit' in demande ? demande.nuit : ajouterJours(demande.date, -1);
 }
 
 export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
@@ -288,6 +299,17 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
   if (options.scenario === 'dette') decalage = ouverture(dateCourante(horloge()), exceptions) + 10 * MINUTE - horloge();
   else if (options.phase) decalage = instantDansPhase(options.phase, horloge()) - horloge();
   const debut = maintenant();
+  const regleNuit = options.nuit ? NUIT_SIMULEE : null;
+  // `?phase=sans_coucher` : la nuit a commencé et le coucher a été levé il y a 50 min.
+  if (options.phase === 'sans_coucher' && regleNuit) {
+    exceptions.push({
+      id: 'e_mode',
+      demande: { type: 'sous_plancher', nuit: dateCourante(debut) },
+      creeeLe: versInstant(debut - 50 * MINUTE),
+      raison: 'Rendu à finir cette nuit.',
+      pendantNuit: true,
+    });
+  }
 
   const taches: TacheSimulee[] = [
     { id: 't1', nom: 'Exercices de probabilités', priorite: 'p1', creeeLe: debut - 3 * 60 * MINUTE },
@@ -381,9 +403,18 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         coucher = instantLocal(d.heure >= '12:00' ? nuit : ajouterJours(nuit, 1), d.heure, fuseau);
       } else if (d.type === 'avancer_coucher' && d.nuit === nuit) {
         coucher = Date.parse(d.a);
+      } else if (d.type === 'sous_plancher' && d.nuit === nuit) {
+        // 12/12 : plus de coucher, la nuit ne commence pas avant le lever suivant.
+        coucher = lever(ajouterJours(nuit, 1), liste);
       }
     }
     return coucher;
+  }
+
+  /** Comme le moteur : en mode sans coucher si la dernière exception de la nuit est `sous_plancher`. */
+  function sousPlancherDepuis(nuit: DateLocale, liste: Exception[]): number | null {
+    const derniere = liste.filter((e) => 'nuit' in e.demande && e.demande.nuit === nuit).at(-1);
+    return derniere?.demande.type === 'sous_plancher' ? Date.parse(derniere.creeeLe) : null;
   }
 
   function ouverture(nuit: DateLocale, liste: Exception[]): number {
@@ -410,11 +441,15 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     const coucher = coucherApplique(date, exceptions);
     if (phase === 'journee') return Math.max(debutJour + 60 * MINUTE, soiree - 150 * MINUTE);
     if (phase === 'soiree') return soiree + Math.floor((coucher - soiree) / 2 / MINUTE) * MINUTE;
-    return coucher + 80 * MINUTE;
+    // Avec les règles de nuit : 10 min après le verrou, pour que reculer le coucher par pas de
+    // 30 min ait un sens ; en mode sans coucher : en pleine nuit.
+    return coucher + (options.nuit && phase === 'nuit' ? 10 : 80) * MINUTE;
   }
 
   function phaseA(t: number): Phase {
     const date = dateCourante(t);
+    const depuis = sousPlancherDepuis(date, exceptions);
+    if (depuis !== null && t >= depuis) return 'sans_coucher';
     if (t < ouverture(date, exceptions)) return 'journee';
     return t < coucherApplique(date, exceptions) ? 'soiree' : 'nuit';
   }
@@ -427,15 +462,33 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       phase === 'nuit'
         ? { disponible: false, motif: `la nuit a déjà commencé à ${heureLocale(coucher, fuseau)}` }
         : { disponible: true, motif: null };
+    // 12/12 : renoncer au coucher (mode « −6 h »), si les règles de nuit sont actives.
+    const renoncer = (): Pick<ActionsStatut, 'sous_plancher'> => {
+      if (!regleNuit) return {};
+      const commun = { plancher_min: PLANCHER_NUIT_MIN, effets: { noir_et_blanc: true, ferme: ['Spotify'] } };
+      if (phase === 'sans_coucher') return { sous_plancher: { disponible: false, motif: 'déjà en cours', en_cours: true, ...commun } };
+      if (phase === 'journee') {
+        // L'ouverture se lit sur le coucher du soir : en mode sans coucher, cette branche n'est jamais atteinte.
+        return { sous_plancher: { disponible: false, motif: `à partir de l'ouverture de la soirée, ${heureLocale(ouverture(date, exceptions), fuseau)}`, en_cours: false, ...commun } };
+      }
+      return { sous_plancher: { disponible: true, motif: null, en_cours: false, ...commun } };
+    };
     // 02/12 : autant de reports que voulu jusqu'au verrou ; nuit commencée = plus de réouverture.
-    if (phase === 'journee') return { je_vais_dormir: jeVaisDormir, decaler_coucher: { mode: 'raison', motif: null } };
+    if (phase === 'journee') return { je_vais_dormir: jeVaisDormir, decaler_coucher: { mode: 'raison', motif: null }, ...renoncer() };
+    if (phase === 'sans_coucher') {
+      return { je_vais_dormir: jeVaisDormir, decaler_coucher: { mode: 'indisponible', motif: 'plus de coucher cette nuit : « Je vais dormir » y met fin' }, ...renoncer() };
+    }
     if (phase === 'nuit') {
       return {
         je_vais_dormir: jeVaisDormir,
-        decaler_coucher: { mode: 'indisponible', motif: `la nuit a commencé à ${heureLocale(coucher, fuseau)} : le verrou est posé, le coucher ne recule plus` },
+        decaler_coucher: regleNuit
+          ? { mode: 'verrou', motif: `verrou posé depuis ${heureLocale(coucher, fuseau)} : le coucher recule de ${regleNuit.pasMaxMin} min au plus à la fois`, pas_max_min: regleNuit.pasMaxMin }
+          : { mode: 'indisponible', motif: `la nuit a commencé à ${heureLocale(coucher, fuseau)} : le verrou est posé, le coucher ne recule plus` },
+        ...renoncer(),
       };
     }
     return {
+      ...renoncer(),
       je_vais_dormir: jeVaisDormir,
       decaler_coucher: { mode: 'decision_de_nuit', motif: `soirée ouverte depuis ${heureLocale(ouverture(date, exceptions), fuseau)}` },
     };
@@ -455,8 +508,13 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     const debut = ajouterJours(lundi, -1);
     const fin = ajouterJours(lundi, 5);
     const reports = exceptions
-      .filter((e) => e.demande.type === 'coucher' && e.raison && e.demande.nuit >= debut && e.demande.nuit <= fin)
+      .filter((e) => (e.demande.type === 'coucher' || e.demande.type === 'sous_plancher') && e.raison && e.demande.nuit >= debut && e.demande.nuit <= fin)
       .map((e) => {
+        if (e.demande.type === 'sous_plancher') {
+          // 12/12 : coucher levé pour la nuit, compté avec les reports ; `apres` est le lever.
+          const leverSuivant = versInstant(lever(ajouterJours(e.demande.nuit, 1), exceptions));
+          return { nuit: e.demande.nuit, le: e.creeeLe, avant: leverSuivant, apres: leverSuivant, raison: e.raison ?? null, sans_coucher: true };
+        }
         const d = e.demande as { nuit: DateLocale; heure: HeureLocale };
         const apres = versInstant(instantLocal(d.heure >= '12:00' ? d.nuit : ajouterJours(d.nuit, 1), d.heure, fuseau));
         return { nuit: d.nuit, le: e.creeeLe, avant: apres, apres, raison: e.raison ?? null };
@@ -512,8 +570,12 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       coucherApplique: versInstant(coucher),
       ouverture: versInstant(ouverture(date, exceptions)),
       prixDuReportMin: PRIX_DU_REPORT_MIN,
-      detteNuitMin: Math.round(CIBLE_MIN - (leverSuivant - coucher) / MINUTE),
+      detteNuitMin: Math.round(CIBLE_MIN - Math.max(0, (leverSuivant - coucher) / MINUTE)),
       decisionDeNuitPrise: decisionPrise(date),
+      ...(() => {
+        const depuis = sousPlancherDepuis(date, exceptions);
+        return depuis === null ? {} : { sousPlancherDepuis: versInstant(depuis) };
+      })(),
     };
   }
 
@@ -566,7 +628,19 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     const coucher = coucherApplique(date, exceptions);
     const soiree = ouverture(date, exceptions);
     const n = faits.prioritairesRestantes;
+    const depuis = sousPlancherDepuis(date, exceptions);
+    // 12/12 : listé seulement avec les règles de nuit, avant le verrou (comme dans la configuration).
+    const sansCoucher: Omit<EtapeParcours, 'actif'>[] = regleNuit
+      ? [{
+          mode: 'SHORT_NIGHT',
+          nom: 'Nuit sans coucher',
+          applicable: true,
+          logique: 'simple',
+          conditions: [{ type: 'sous_plancher', libelle: 'Plus de coucher cette nuit', vraie: depuis !== null && t >= depuis, detail: null, a: null, niee: false }],
+        }]
+      : [];
     const etapes: Omit<EtapeParcours, 'actif'>[] = [
+      ...sansCoucher,
       {
         mode: 'NIGHT_LOCK',
         nom: 'Nuit',
@@ -626,6 +700,17 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     const parcours = parcoursA(type, t);
     const mode = parcours.find((e) => e.actif)?.mode ?? 'WORK';
     const commun = { appareil, type, mode, parcours, vu_le: vuLe(appareil, t) };
+    if (mode === 'SHORT_NIGHT') {
+      const leverSuivant = lever(ajouterJours(date, 1), exceptions);
+      return {
+        ...commun,
+        raison: 'SHORT_NIGHT — plus de coucher cette nuit (mode sous le plancher)',
+        sessions: 'autorisees',
+        jusqua: versInstant(leverSuivant),
+        sortie: { texte: 'dès que « Je vais dormir » est validé', certaine: false, au_plus_tard: versInstant(leverSuivant) },
+        apps_bloquees: [],
+      };
+    }
     if (mode === 'NIGHT_LOCK') {
       const leverSuivant = lever(ajouterJours(date, 1), exceptions);
       return {
@@ -759,7 +844,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
   // ─── Exceptions ─────────────────────────────────────────────────────────────
 
   function verifierDemande(d: DemandeException) {
-    const dateOk = d.type === 'coucher' || d.type === 'avancer_coucher' ? DATE_VALIDE.test(d.nuit) : DATE_VALIDE.test(d.date);
+    const dateOk = DATE_VALIDE.test('nuit' in d ? d.nuit : d.date);
     const heures = [
       d.type === 'ajoute' ? d.heure : undefined,
       d.type === 'ajoute' ? d.reveil : undefined,
@@ -852,10 +937,67 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
   }
 
   /** Même ordre que le moteur : si seule la friction manque, tout le reste est admissible. */
-  function frictionManquante(friction: CorpsException['friction']): string | undefined {
+  function frictionManquante(friction: CorpsException['friction'], minimum = RAISON_MIN): string | undefined {
     const longueur = longueurRaison(friction?.raison ?? '');
-    if (longueur < RAISON_MIN) return `raison d'au moins ${RAISON_MIN} caractères exigée (${longueur} fournis)`;
+    if (longueur < minimum) return `raison d'au moins ${minimum} caractères exigée (${longueur} fournis)`;
     return undefined;
+  }
+
+  /** Comme le moteur (12/12) : la raison à sa longueur, puis la phrase recopiée. */
+  function frictionForteManquante(friction: CorpsException['friction'], minimum: number, phrase: string): string | undefined {
+    return frictionManquante(friction, minimum) ?? (memePhrase(friction?.phrase ?? '', phrase) ? undefined : 'la phrase recopiée ne correspond pas à la phrase demandée');
+  }
+
+  /** Durée écrite comme le moteur (« 7h30 ») : c'est elle que la phrase à recopier contient. */
+  function dureeMoteur(minutes: number): string {
+    const m = Math.round(minutes);
+    return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
+  }
+
+  /** Ce qu'on gagnerait à retirer un engagement du lendemain : facultatifs et liste des retirables. */
+  function retraitsProposes(nuit: DateLocale): NonNullable<PrixException['retirables']> {
+    const date = ajouterJours(nuit, 1);
+    const leverAvant = lever(date, exceptions);
+    return [...engagementsDuJour(date, exceptions)]
+      .filter(([id, e]) => e.reveil !== null && (!e.obligatoire || (regleNuit?.retirables ?? []).includes(id)))
+      .flatMap(([id, e]) => {
+        const sans = [...exceptions, { id: 'essai', demande: { type: 'retire' as const, date, engagement: id }, creeeLe: versInstant(maintenant()), pendantNuit: false }];
+        const gainMin = Math.round((lever(date, sans) - leverAvant) / MINUTE);
+        return gainMin > 0 ? [{ date, engagement: id, nom: e.nom, leverApres: versInstant(lever(date, sans)), gainMin, raisonExigee: e.obligatoire }] : [];
+      })
+      .sort((a, b) => b.gainMin - a.gainMin);
+  }
+
+  /** Renoncer au coucher de la nuit (mode « −6 h ») : comme le moteur, simplifié. */
+  function prixSousPlancher(nuit: DateLocale, t: number, friction?: CorpsException['friction']): PrixException {
+    const leverSuivant = lever(ajouterJours(nuit, 1), exceptions);
+    const coucherAvant = coucherApplique(nuit, exceptions);
+    const base = {
+      coucherAvant: versInstant(coucherAvant),
+      coucherApres: versInstant(leverSuivant),
+      leverAvant: versInstant(leverSuivant),
+      leverApres: versInstant(leverSuivant),
+      detteAvantMin: Math.round(CIBLE_MIN - Math.max(0, (leverSuivant - coucherAvant) / MINUTE)),
+      detteApresMin: CIBLE_MIN,
+    };
+    const refus = (motifRefus: string): PrixException => ({ ...base, admissible: false, motifRefus, friction: 'aucune', resserre: false });
+    if (!regleNuit) return refus("renoncer au coucher n'est pas prévu par la configuration (sommeil.nuit.sous_plancher)");
+    if (nuit !== dateCourante(t)) return refus("on ne renonce qu'au coucher de la nuit en cours");
+    if (sousPlancherDepuis(nuit, exceptions) !== null) return refus('le coucher de cette nuit est déjà levé');
+    if (t < ouverture(nuit, exceptions)) return refus(`on ne renonce au coucher qu'une fois la soirée ouverte, à ${heureLocale(ouverture(nuit, exceptions), fuseau)}`);
+    const phrase = `Je renonce à mon coucher de cette nuit. Je me lève à ${heureLocale(leverSuivant, fuseau)} et chaque minute passée debout est du sommeil perdu.`;
+    const retirables = retraitsProposes(nuit);
+    const manque = frictionForteManquante(friction, regleNuit.raisonSousPlancher, phrase);
+    return {
+      ...base,
+      raisonMin: regleNuit.raisonSousPlancher,
+      phraseAttendue: phrase,
+      ...(retirables.length > 0 ? { retirables } : {}),
+      admissible: manque === undefined,
+      ...(manque ? { motifRefus: manque, frictionManquante: true } : {}),
+      friction: 'sous_plancher',
+      resserre: false,
+    };
   }
 
   /** Engagement du jour (02/12) : modifiable avant son heure, sans effet sur le lever ni le coucher. */
@@ -915,6 +1057,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       const { frictionManquante: _sans, ...reste } = prix;
       return { ...reste, admissible: false, friction: 'aucune', motifRefus: `« ${majuscule(demande.engagement)} » ne se répète pas à partir du ${dateCourte(demande.date)}` };
     }
+    if (demande.type === 'sous_plancher') return prixSousPlancher(demande.nuit, t, friction);
     const duJour = prixDuJour(demande, t, friction);
     if (duJour) return duJour;
     const nuit = nuitDe(demande);
@@ -976,7 +1119,36 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       };
     };
     if (demande.type === 'coucher' && t >= coucherAvant) {
-      return { ...base, admissible: false, motifRefus: `la nuit a commencé à ${heureLocale(coucherAvant, fuseau)} : le verrou est posé, le coucher ne recule plus`, friction: 'aucune', resserre: false };
+      const refus = (motifRefus: string, extras: Partial<PrixException> = {}): PrixException => ({ ...base, ...extras, admissible: false, motifRefus, friction: 'aucune', resserre: false });
+      if (!regleNuit) return refus(`la nuit a commencé à ${heureLocale(coucherAvant, fuseau)} : le verrou est posé, le coucher ne recule plus`);
+      // 12/12 : par petits pas, chacun payé d'une raison plus longue et d'une phrase recopiée.
+      if (coucherApres <= t) return refus(`${heureLocale(coucherApres, fuseau)} est déjà passé`);
+      const auPlusTard = t + regleNuit.pasMaxMin * MINUTE;
+      const limite = { coucherAuPlusTard: versInstant(auPlusTard) };
+      if (coucherApres > auPlusTard) {
+        return refus(`après le verrou, le coucher recule de ${dureeMoteur(regleNuit.pasMaxMin)} au plus à la fois : ${heureLocale(auPlusTard, fuseau)} au plus tard`, limite);
+      }
+      if (sommeil < PLANCHER_NUIT_MIN) {
+        const retirables = retraitsProposes(nuit);
+        return {
+          ...refus(`sommeil prévu ${dureeMoteur(sommeil)}, sous le plancher de nuit de ${dureeMoteur(PLANCHER_NUIT_MIN)}`, limite),
+          friction: 'raison',
+          ...(retirables.length > 0 ? { retirables } : {}),
+          sousPlancherPossible: true,
+        };
+      }
+      const phrase = `Je repousse mon coucher à ${heureLocale(coucherApres, fuseau)} et je dormirai ${dureeMoteur(sommeil)} au lieu de ${dureeMoteur(CIBLE_MIN)}.`;
+      const manque = frictionForteManquante(friction, regleNuit.raisonVerrou, phrase);
+      return {
+        ...base,
+        ...limite,
+        raisonMin: regleNuit.raisonVerrou,
+        phraseAttendue: phrase,
+        admissible: manque === undefined,
+        ...(manque ? { motifRefus: manque, frictionManquante: true } : {}),
+        friction: 'verrou',
+        resserre: false,
+      };
     }
     if (t < ouverture(nuit, exceptions)) {
       return avecFriction(
@@ -1328,8 +1500,10 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
           demande: copie(demande),
           creeeLe: versInstant(t),
           raison: corps.friction?.raison,
-          // Décision de nuit : coucher repoussé après l'ouverture (journalisée, sans limite).
-          pendantNuit: demande.type === 'coucher' && prix.friction === 'raison' && t >= ouverture(demande.nuit, exceptions),
+          // Décision de nuit : coucher repoussé après l'ouverture (journalisée, sans limite), reculé
+          // après le verrou ou levé pour la nuit (12/12).
+          pendantNuit:
+            prix.friction === 'verrou' || prix.friction === 'sous_plancher' || (demande.type === 'coucher' && prix.friction === 'raison' && t >= ouverture(demande.nuit, exceptions)),
         });
       }),
     prixDecalageSuite: (corps) => servir(() => etapesDuDecalageSuite(corps, maintenant()).prix),

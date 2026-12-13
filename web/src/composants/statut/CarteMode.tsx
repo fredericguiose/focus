@@ -1,4 +1,4 @@
-import { Briefcase, Circle, CircleHelp, Moon, Sunrise, Sunset, type LucideIcon } from 'lucide-react';
+import { Briefcase, Circle, CircleHelp, Eye, Moon, Sunrise, Sunset, type LucideIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -6,6 +6,7 @@ import type { ListeTachesBloquantes, ReponseStatut } from '@/api/contrat';
 import { libelleAppareil } from '@/lib/appareils';
 import { type FamilleMode, infoMode, raisonLisible, STYLES_FAMILLE } from '@/lib/modes';
 import { STYLES_ETAT } from '@/lib/etats';
+import { nomDuMode, phraseSommeilPerdu, sommeilPerduMin } from '@/lib/nuit';
 import { appareilPrincipal, ceQuiManque, type Manque, precisionTache, urlTacheTodoist } from '@/lib/parcours';
 import { formaterDuree, formaterHeureRelative } from '@/lib/temps';
 import { cn } from '@/lib/utils';
@@ -15,6 +16,7 @@ export const ICONES_FAMILLE: Record<FamilleMode, LucideIcon> = {
   matin: Sunrise,
   travail: Briefcase,
   soiree: Sunset,
+  veille: Eye,
   inconnu: CircleHelp,
 };
 
@@ -25,7 +27,10 @@ export const ICONES_FAMILLE: Record<FamilleMode, LucideIcon> = {
 export function CarteMode({ statut, maintenant }: { statut: ReponseStatut; maintenant: number }) {
   const j = statut.journee;
   const principal = appareilPrincipal(statut);
-  const mode = infoMode(principal?.mode ?? '');
+  // 12/12 : coucher levé pour la nuit : le mode porte le nom que lui donne le plancher (« −6 h »).
+  const sansCoucher = statut.phase === 'sans_coucher';
+  const connu = infoMode(principal?.mode ?? '');
+  const mode = sansCoucher ? { ...connu, libelle: nomDuMode(statut.actions?.sous_plancher?.plancher_min) } : connu;
   const styles = STYLES_FAMILLE[mode.famille];
   const Icone = ICONES_FAMILLE[mode.famille];
   const sortie = principal?.sortie;
@@ -51,6 +56,12 @@ export function CarteMode({ statut, maintenant }: { statut: ReponseStatut; maint
                 <span className={cn('text-2xl font-semibold tracking-tight', styles.texte)}>{mode.libelle}</span>
               </div>
             </div>
+            {sansCoucher ? (
+              // 12/12 : « juste une phrase » sous le nom du mode, qui se met à jour.
+              <p className="text-base font-medium text-pretty" data-testid="sommeil-perdu">
+                {phraseSommeilPerdu(sommeilPerduMin(j, maintenant))}
+              </p>
+            ) : null}
             {sortie ? (
               <p className="text-foreground/80 max-w-prose text-sm text-pretty">
                 Se termine {sortie.texte}
@@ -86,7 +97,8 @@ export function CarteMode({ statut, maintenant }: { statut: ReponseStatut; maint
                     <LigneManque key={m.texte} manque={m} />
                   )))}
                 </ul>
-              ) : (
+              ) : sansCoucher ? null : (
+                // Sans coucher, la phrase du dessus dit déjà comment on en sort.
                 <span className="text-xl font-semibold tracking-tight text-pretty">{sortie.texte}</span>
               )}
               <span className="text-muted-foreground text-xs tabular-nums">au plus tard {heureFin}</span>

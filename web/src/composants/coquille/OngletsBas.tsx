@@ -8,9 +8,12 @@ export function OngletsBas({ ecran, allerA, indicateurs }: { ecran: Ecran; aller
       aria-label="Écrans"
       className="bg-background/90 fixed inset-x-0 bottom-0 z-20 border-t pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
-      <ul className="mx-auto grid max-w-md grid-cols-4">
+      {/* Cinq écrans (12/12 : Sommeil) sur une seule rangée. */}
+      <ul className="mx-auto grid max-w-md grid-cols-5">
         {LISTE_ECRANS.map((e) => {
-          const { libelle, icone: Icone } = ECRANS[e];
+          const { icone: Icone } = ECRANS[e];
+          const info: { libelle: string; court?: string } = ECRANS[e];
+          const libelle = info.court ?? info.libelle;
           const actif = ecran === e;
           return (
             <li key={e}>
@@ -19,7 +22,7 @@ export function OngletsBas({ ecran, allerA, indicateurs }: { ecran: Ecran; aller
                 aria-current={actif ? 'page' : undefined}
                 onClick={() => allerA(e)}
                 className={cn(
-                  'relative flex w-full flex-col items-center gap-1 pt-2.5 pb-2 text-[11px] font-medium transition-colors',
+                  'relative flex w-full min-w-0 flex-col items-center gap-1 pt-2.5 pb-2 text-[10.5px] font-medium whitespace-nowrap transition-colors',
                   actif ? 'text-foreground' : 'text-muted-foreground',
                 )}
               >

@@ -591,7 +591,7 @@ function verifierIdentifiants(c: Config, signaler: Signaler): void {
 }
 
 /** La condition (ou une de ses branches) lit-elle le mode « sous le plancher » ? */
-function citeSousPlancher(q: Condition): boolean {
+export function citeSousPlancher(q: Condition): boolean {
   if (q === 'sous_plancher') return true;
   if (typeof q !== 'object') return false;
   if ('tous' in q) return q.tous.some(citeSousPlancher);

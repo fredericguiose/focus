@@ -1,6 +1,7 @@
 // Libellés et couleurs des modes (conception §2.5). Les classes sont écrites en entier pour que
 // Tailwind les trouve.
-export type FamilleMode = 'nuit' | 'matin' | 'travail' | 'soiree' | 'inconnu';
+/** `veille` (12/12) : nuit sans coucher (mode « −6 h ») : rien n'est verrouillé, mais ce n'est pas une soirée. */
+export type FamilleMode = 'nuit' | 'matin' | 'travail' | 'soiree' | 'veille' | 'inconnu';
 
 export interface InfoMode {
   famille: FamilleMode;
@@ -12,6 +13,7 @@ const MODES: Record<string, InfoMode> = {
   MORNING_LOCK: { famille: 'matin', libelle: 'Journée verrouillée' },
   WORK: { famille: 'travail', libelle: 'Travail' },
   EVENING_FREE: { famille: 'soiree', libelle: 'Soirée libre' },
+  SHORT_NIGHT: { famille: 'veille', libelle: 'Nuit sans coucher' },
 };
 
 export const STYLES_FAMILLE: Record<FamilleMode, { texte: string; fond: string; doux: string; bordure: string; degrade: string; indicateur: string }> = {
@@ -46,6 +48,14 @@ export const STYLES_FAMILLE: Record<FamilleMode, { texte: string; fond: string; 
     bordure: 'border-mode-soiree/30',
     degrade: 'from-mode-soiree/15 via-mode-soiree/5',
     indicateur: '[&>[data-slot=progress-indicator]]:bg-mode-soiree',
+  },
+  veille: {
+    texte: 'text-destructive',
+    fond: 'bg-destructive',
+    doux: 'bg-destructive/10',
+    bordure: 'border-destructive/30',
+    degrade: 'from-destructive/15 via-destructive/5',
+    indicateur: '[&>[data-slot=progress-indicator]]:bg-destructive',
   },
   inconnu: {
     texte: 'text-mode-inconnu',

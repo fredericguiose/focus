@@ -4,7 +4,7 @@ import { creerApiSimulee } from './simule';
 
 export const API_SIMULEE = import.meta.env.VITE_API_SIMULEE === '1';
 
-const PHASES: Phase[] = ['journee', 'soiree', 'nuit'];
+const PHASES: Phase[] = ['journee', 'soiree', 'nuit', 'sans_coucher'];
 
 /** Mode simulé seulement : `?phase=nuit` place l'horloge fictive dans cette phase. */
 function phaseDemandee(): Phase | undefined {
@@ -36,6 +36,8 @@ export function creerApi(jeton: string | null): ApiFocus {
         scenario: scenarioDemande(),
         etiquettesManquantes: etiquettesManquantesDemandees(),
         arrets: arretsDemandes(),
+        // Règles de nuit du 12/12 : montrées dans la démonstration, sauf `?nuit=0` (règles du 02/12).
+        nuit: new URLSearchParams(window.location.search).get('nuit') !== '0',
       })
     : creerApiHttp(jeton);
 }

@@ -17,6 +17,7 @@ const ANNEAU: Record<FamilleMode, string> = {
   matin: 'ring-mode-matin/20',
   travail: 'ring-mode-travail/20',
   soiree: 'ring-mode-soiree/20',
+  veille: 'ring-destructive/20',
   inconnu: 'ring-mode-inconnu/20',
 };
 

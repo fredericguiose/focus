@@ -4,6 +4,7 @@ import { tachesQuiRetiennent } from '../../core/src/conditions';
 import { dettesHebdomadaires, lundiDe, nuitsDeLaSemaine, SEMAINES_DE_BILAN, semaineAffichee } from '../../core/src/dette';
 import { JOURS_DU_JOURNAL_DES_LEVERS } from '../../core/src/levers';
 import { JOURS_SEMAINE, jourSemaine } from '../../core/src/temps';
+import { citeSousPlancher } from '../../core/src/config';
 import { etatSynchroAgenda } from './agenda';
 import { arretsDepuis } from './arrets';
 import { lireMesuresDesEngagements, lireSuiviDesMesures } from './coches';
@@ -222,7 +223,18 @@ export function phaseDe(j: Journee, maintenant: Date): Phase {
 }
 
 /** Ce que l'interface peut proposer maintenant ; les règles restent celles du moteur (§3.4). */
-export function actionsPossibles(j: Journee, phase: Phase, nuit?: ConfigNuit) {
+/** Ce que renoncer au coucher impose au PC : lu dans le mode de la routine du jour qui cite `sous_plancher`. */
+function effetsSansCoucher(config: Config, j: Journee) {
+  const mode = (config.routines[j.routine]?.modes ?? []).map((m) => config.modes[m]).find((m) => m !== undefined && citeSousPlancher(m.quand));
+  const apps = (mode?.effets.fermeProgrammes ?? []).flatMap((id) => config.groupes[id] ?? [id]).map((a) => config.apps[a]);
+  return {
+    noir_et_blanc: mode?.effets.noirEtBlanc === true,
+    ferme: [...new Set(apps.flatMap((a) => (a?.programmes?.length ? [a.nom] : [])))],
+  };
+}
+
+export function actionsPossibles(j: Journee, phase: Phase, config?: Config) {
+  const nuit: ConfigNuit | undefined = config?.sommeil.nuit;
   const coucher = heureLocale(new Date(j.coucherApplique), j.fuseau);
   const ouverture = heureLocale(new Date(j.ouverture), j.fuseau);
   // 02/12 : autant de reports que voulu jusqu'au verrou, une raison à chaque fois ; nuit commencée =
@@ -238,9 +250,11 @@ export function actionsPossibles(j: Journee, phase: Phase, nuit?: ConfigNuit) {
   };
   // 12/12 : renoncer au coucher (mode « −6 h »), si la configuration le prévoit.
   const renoncer = () => {
-    if (phase === 'sans_coucher') return { disponible: false, motif: 'déjà en cours', en_cours: true };
-    if (phase === 'journee') return { disponible: false, motif: `à partir de l'ouverture de la soirée, ${ouverture}`, en_cours: false };
-    return { disponible: true, motif: null, en_cours: false };
+    // `plancher_min` nomme le mode (« −6 h ») ; `effets` dit ce qu'il impose au PC.
+    const commun = { plancher_min: config!.sommeil.plancherNuitMin, effets: effetsSansCoucher(config!, j) };
+    if (phase === 'sans_coucher') return { disponible: false, motif: 'déjà en cours', en_cours: true, ...commun };
+    if (phase === 'journee') return { disponible: false, motif: `à partir de l'ouverture de la soirée, ${ouverture}`, en_cours: false, ...commun };
+    return { disponible: true, motif: null, en_cours: false, ...commun };
   };
   return {
     je_vais_dormir:
@@ -478,7 +492,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     config_version: version,
     journee: vueJournee(journee),
     phase,
-    actions: actionsPossibles(journee, phase, contexte.config.sommeil.nuit),
+    actions: actionsPossibles(journee, phase, contexte.config),
     reports_coucher_semaine: reportsCoucherSemaine(deps.moteur, contexte, journee.date),
     arrets_semaine: arrets,
     soiree: vueSoiree(deps.moteur, contexte, journee),

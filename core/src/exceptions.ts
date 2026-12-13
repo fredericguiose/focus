@@ -191,10 +191,17 @@ function raisonManquante(friction: FrictionFournie | undefined, minimum = RAISON
   return `raison d'au moins ${minimum} caractères exigée (${raison.length} fournis)`;
 }
 
+/** Une phrase sans casse, accents, ponctuation ni espaces : ce que la comparaison regarde. */
+const nue = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
 /** Deux phrases sont les mêmes sans tenir compte de la casse, des accents, de la ponctuation ni des espaces. */
 export function memePhrase(a: string, b: string): boolean {
-  const nue = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
   return nue(a) === nue(b);
+}
+
+/** La saisie en cours est-elle le début de la phrase attendue ? (Pour ne signaler qu'une vraie faute de frappe.) */
+export function debutDePhrase(saisie: string, attendue: string): boolean {
+  return nue(attendue).startsWith(nue(saisie));
 }
 
 /** Friction forte (12/12) : la raison d'abord, à sa longueur, puis la phrase recopiée. */

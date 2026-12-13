@@ -36,6 +36,8 @@ export interface JourneeFil {
   prix_du_report_min: number;
   dette_nuit_min: number;
   decision_de_nuit_prise: boolean;
+  /** Absent d'une API d'avant le 12/12. */
+  sous_plancher_depuis?: string | null;
 }
 
 export interface SessionFil {
@@ -115,7 +117,7 @@ export interface TachesFil {
 export interface PrixFil {
   admissible: boolean;
   motif_refus: string | null;
-  friction: 'aucune' | 'raison';
+  friction: PrixException['friction'];
   friction_manquante?: boolean;
   resserre: boolean;
   coucher_avant: string;
@@ -125,6 +127,12 @@ export interface PrixFil {
   dette_avant_min: number;
   dette_apres_min: number;
   lever_plafonne?: { voulu: string; cause: 'regularite' | 'reveil_libre' } | null;
+  // 12/12 (nuit) : présents seulement quand l'API les donne.
+  raison_min?: number;
+  phrase_attendue?: string;
+  coucher_au_plus_tard?: string;
+  retirables?: { date: string; engagement: string; nom: string; lever_apres: string; gain_min: number; raison_exigee: boolean }[];
+  sous_plancher_possible?: boolean;
 }
 
 export function journeeDepuisFil(j: JourneeFil): Journee {
@@ -141,6 +149,7 @@ export function journeeDepuisFil(j: JourneeFil): Journee {
     prixDuReportMin: j.prix_du_report_min,
     detteNuitMin: j.dette_nuit_min,
     decisionDeNuitPrise: j.decision_de_nuit_prise,
+    ...(j.sous_plancher_depuis ? { sousPlancherDepuis: j.sous_plancher_depuis } : {}),
   };
 }
 
@@ -231,6 +240,13 @@ export function prixDepuisFil(p: PrixFil): PrixException {
     detteAvantMin: p.dette_avant_min,
     detteApresMin: p.dette_apres_min,
     ...(p.lever_plafonne ? { leverPlafonne: p.lever_plafonne } : {}),
+    ...(p.raison_min !== undefined ? { raisonMin: p.raison_min } : {}),
+    ...(p.phrase_attendue !== undefined ? { phraseAttendue: p.phrase_attendue } : {}),
+    ...(p.coucher_au_plus_tard !== undefined ? { coucherAuPlusTard: p.coucher_au_plus_tard } : {}),
+    ...(p.retirables
+      ? { retirables: p.retirables.map((r) => ({ date: r.date, engagement: r.engagement, nom: r.nom, leverApres: r.lever_apres, gainMin: r.gain_min, raisonExigee: r.raison_exigee })) }
+      : {}),
+    ...(p.sous_plancher_possible ? { sousPlancherPossible: true } : {}),
   };
 }
 
@@ -254,5 +270,7 @@ export function corpsExceptionVersFil({ demande, friction }: CorpsException): Re
   return {
     ...champs,
     ...(friction?.raison !== undefined ? { raison: friction.raison } : {}),
+    // 12/12 : phrase recopiée (après le verrou, ou pour renoncer au coucher).
+    ...(friction?.phrase !== undefined ? { phrase: friction.phrase } : {}),
   };
 }

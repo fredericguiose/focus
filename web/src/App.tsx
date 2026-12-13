@@ -17,6 +17,7 @@ import { Accueil } from '@/ecrans/Accueil';
 import { EcranConnecteurs } from '@/ecrans/Connecteurs';
 import { EcranEngagements } from '@/ecrans/Engagements';
 import { EcranSessions } from '@/ecrans/Sessions';
+import { EcranSommeil } from '@/ecrans/Sommeil';
 import { EcranStatut, SqueletteStatut } from '@/ecrans/Statut';
 import { FournisseurFocus, useFocus, useHeureServeur } from '@/hooks/useFocus';
 import { questionPosee } from '@/lib/attente';
@@ -79,6 +80,8 @@ function Coquille() {
             <EcranStatut />
           ) : ecran === 'engagements' ? (
             <EcranEngagements />
+          ) : ecran === 'sommeil' ? (
+            <EcranSommeil />
           ) : ecran === 'sessions' ? (
             <EcranSessions />
           ) : (

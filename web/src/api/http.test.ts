@@ -374,7 +374,7 @@ describe('conversion du statut : aucun champ de l’API perdu', () => {
       date: '2026-11-03', routine: 'cours', fuseau: 'America/Cayenne', engagements: [],
       lever: '2026-11-03T09:00:00Z', lever_suivant: '2026-11-04T09:00:00Z', coucher_prevu: '2026-11-04T01:00:00Z',
       coucher_applique: '2026-11-04T01:00:00Z', ouverture: '2026-11-03T23:20:00Z', prix_du_report_min: 0,
-      dette_nuit_min: 0, decision_de_nuit_prise: false,
+      dette_nuit_min: 0, decision_de_nuit_prise: false, sous_plancher_depuis: '2026-11-04T01:10:00Z',
     },
     appareils: [appareil],
     appareil_principal: 'pc_linux',

@@ -43,7 +43,7 @@ export interface AppBloquee {
 }
 
 /** Type d'une condition de mode (conception §2.6), tel que l'API le résume pour l'affichage. */
-export type TypeCondition = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches';
+export type TypeCondition = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher';
 
 export interface ConditionParcours {
   type: TypeCondition;
@@ -267,12 +267,24 @@ export interface EtatTodoist {
 }
 
 /** Moment de la journée, décidé par l'API. */
-export type Phase = 'journee' | 'soiree' | 'nuit';
+/** `sans_coucher` (12/12) : le coucher de la nuit est levé (mode « −6 h »), jusqu'à « Je vais dormir » ou au lever. */
+export type Phase = 'journee' | 'soiree' | 'nuit' | 'sans_coucher';
 
 /** Ce que l'interface peut proposer maintenant : l'API décide, l'interface suit. */
 export interface ActionsStatut {
   je_vais_dormir: { disponible: boolean; motif: string | null };
-  decaler_coucher: { mode: 'raison' | 'decision_de_nuit' | 'indisponible'; motif: string | null };
+  /** `verrou` (12/12) : le verrou est posé, le coucher recule encore de `pas_max_min` au plus à la fois. */
+  decaler_coucher: { mode: 'raison' | 'decision_de_nuit' | 'verrou' | 'indisponible'; motif: string | null; pas_max_min?: number };
+  /** 12/12 : renoncer au coucher de la nuit (mode « −6 h »). Absent si la configuration ne le prévoit pas. */
+  sous_plancher?: {
+    disponible: boolean;
+    motif: string | null;
+    en_cours: boolean;
+    /** Plancher de nuit de la configuration : il nomme le mode (« −6 h »). */
+    plancher_min: number;
+    /** Ce que le mode impose au PC tant qu'il dure. */
+    effets: { noir_et_blanc: boolean; ferme: string[] };
+  };
 }
 
 /** Engagement du lendemain (jour du prochain lever), tel que la config et les exceptions le donnent. */
@@ -349,7 +361,8 @@ export interface ReportsCoucherSemaine {
   fin: DateLocale;
   nombre: number;
   alerte: boolean;
-  reports: { nuit: DateLocale; le: Instant; avant: Instant; apres: Instant; raison: string | null }[];
+  /** `sans_coucher` (12/12) : le coucher a été levé pour la nuit ; `apres` est alors le lever. */
+  reports: { nuit: DateLocale; le: Instant; avant: Instant; apres: Instant; raison: string | null; sans_coucher?: boolean }[];
 }
 
 /**

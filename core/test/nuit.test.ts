@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { lireConfig, validerConfig } from '../src/config';
 import { etat } from '../src/etat';
-import { memePhrase, prixException, reportsDuCoucher } from '../src/exceptions';
+import { debutDePhrase, memePhrase, prixException, reportsDuCoucher } from '../src/exceptions';
 import { sortie } from '../src/explication';
 import { journee, journeeCourante } from '../src/journee';
 import { planifier } from '../src/planning';
@@ -74,6 +74,10 @@ describe('nuit — reculer le coucher après le verrou', () => {
     expect(ok).toMatchObject({ admissible: true, friction: 'verrou', nuitDecision: NUIT });
     expect(memePhrase('Je me lève à 05:30.', 'je me leve a 0530')).toBe(true);
     expect(memePhrase('Je me lève à 05:30.', 'je me leve a 0630')).toBe(false);
+    // En cours de frappe : un début juste n'est pas une faute.
+    expect(debutDePhrase('je me lev', 'Je me lève à 05:30.')).toBe(true);
+    expect(debutDePhrase('', 'Je me lève à 05:30.')).toBe(true);
+    expect(debutDePhrase('je me couche', 'Je me lève à 05:30.')).toBe(false);
   });
 
   it('par petits pas : au plus 30 min à partir de maintenant, jamais une heure déjà passée', () => {

@@ -56,7 +56,7 @@ describe('nuit du 12/12 (sommeil.nuit)', () => {
     const s = (await api.get('/v1/statut', web)).corps;
     expect(s.phase).toBe('nuit');
     expect(s.actions.decaler_coucher).toEqual({ mode: 'verrou', motif: 'verrou posé depuis 21:30 : le coucher recule de 30 min au plus à la fois', pas_max_min: 30 });
-    expect(s.actions.sous_plancher).toEqual({ disponible: true, motif: null, en_cours: false });
+    expect(s.actions.sous_plancher).toEqual({ disponible: true, motif: null, en_cours: false, plancher_min: 360, effets: { noir_et_blanc: true, ferme: ['Spotify'] } });
     expect(s.journee.sous_plancher_depuis).toBeNull();
   });
 
