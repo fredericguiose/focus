@@ -214,6 +214,11 @@ export interface Config {
      * des 10 s d'attente). 0 ou absent (config normalisée d'avant le 12/12) : pas exigée.
      */
     raisonMin?: number;
+    /**
+     * 12/12 : recherche rapide sur PC, sans tâche : apps choisies comme pour une session, `quotaMin`
+     * par jour décompté au temps réel (« j'ai fini » arrête le compteur). Absent : pas de recherche rapide.
+     */
+    rechercheRapide?: { quotaMin: number };
     delaiNouvelleTacheMin: number;
     expirationQuestionS: number;
     intervalleQuestionMin: { pc: number; iphone: number };

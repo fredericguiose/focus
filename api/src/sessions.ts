@@ -124,6 +124,25 @@ function libellePlafond(config: Config, compteur: Compteur): string {
 
 type LigneCumul = Pick<LigneSession, 'type' | 'ouverte_le' | 'fermee_le' | 'compteur' | 'compteur_depuis'>;
 
+/** Clé du temps de recherche rapide dans la table des cumuls du jour (jamais un identifiant d'app). */
+export const COMPTEUR_RECHERCHE = '\u0000recherche_rapide';
+
+/** Secondes de recherche rapide entre `debut` et `maintenant` (12/12 : quota du jour, décompté au temps réel). */
+function cumulRechercheS(lignes: Pick<LigneSession, 'type' | 'ouverte_le' | 'fermee_le'>[], debut: number, maintenant: number): number {
+  const total = lignes.reduce((somme, s) => {
+    if (s.type !== 'recherche_rapide') return somme;
+    const fin = Math.min(s.fermee_le ? ms(s.fermee_le) : maintenant, maintenant);
+    return somme + Math.max(0, fin - Math.max(ms(s.ouverte_le), debut));
+  }, 0);
+  return Math.floor(total / 1000);
+}
+
+/** Secondes de recherche rapide qui restent aujourd'hui ; 0 si la configuration ne la prévoit pas (ou plus). */
+function resteRechercheS(config: Config, lignes: Pick<LigneSession, 'type' | 'ouverte_le' | 'fermee_le'>[], lever: number, maintenant: number): number {
+  const quotaMin = config.sessions.rechercheRapide?.quotaMin ?? 0;
+  return Math.max(0, quotaMin * 60 - cumulRechercheS(lignes, lever, maintenant));
+}
+
 /** Compteur de la session à l'instant `t` (avant `compteur_depuis`, elle comptait sur le commun). */
 function compteurA(s: LigneCumul, t: number): Compteur {
   return s.compteur !== null && s.compteur_depuis !== null && ms(s.compteur_depuis) <= t ? s.compteur : null;
@@ -184,6 +203,9 @@ export async function cloturerEchues(db: D1Database, moteur: Moteur, contexte: C
     const resteS = plafondMin(contexte.config, c) * 60 - cumulDepuis(lues.map((x) => x.session), lever, t, c) - actifS;
     plafondsA.set(c, t + (resteS * 1000) / n);
   }
+  // Recherche rapide (12/12) : une seule ouverte à la fois, elle finit quand le quota du jour est écoulé.
+  // Sans borne à zéro : un quota dépassé depuis une minute donne une fin d'il y a une minute.
+  const quotaA = t + ((contexte.config.sessions.rechercheRapide?.quotaMin ?? 0) * 60 - cumulRechercheS(lues.map((x) => x.session), lever, t)) * 1000;
 
   const instructions: D1PreparedStatement[] = [];
   const restantes: SessionChargee[] = [];
@@ -200,8 +222,9 @@ export async function cloturerEchues(db: D1Database, moteur: Moteur, contexte: C
       candidates.push({ fin: Math.max(termineeLe, ouverture), motif: 'tache_terminee' });
     }
     const travail = s.session.type === 'travail' && ouverture <= t;
-    const plafondA = travail ? (plafondsA.get(compteurA(s.session, t)) ?? null) : null;
-    if (travail && plafondA !== null && plafondA <= t) candidates.push({ fin: Math.max(plafondA, ouverture), motif: 'plafond_atteint' });
+    const recherche = s.session.type === 'recherche_rapide' && ouverture <= t;
+    const plafondA = travail ? (plafondsA.get(compteurA(s.session, t)) ?? null) : recherche ? quotaA : null;
+    if ((travail || recherche) && plafondA !== null && plafondA <= t) candidates.push({ fin: Math.max(plafondA, ouverture), motif: 'plafond_atteint' });
     // Mode qui interdit les sessions maintenant : la session finit au début de l'interdiction.
     const interditMaintenant = !contexte.config.appareils[s.session.appareil] || moteur.etat(contexte, s.session.appareil).sessions === 'interdites';
     if (interditMaintenant) {
@@ -252,12 +275,14 @@ export async function cumulsSessionsS(db: D1Database, utilisateur: string, journ
   const { results } = await db
     .prepare(
       `SELECT type, ouverte_le, fermee_le, compteur, compteur_depuis FROM sessions
-       WHERE utilisateur = ? AND type = 'travail' AND ouverte_le < ? AND (fermee_le IS NULL OR fermee_le > ?)`,
+       WHERE utilisateur = ? AND ouverte_le < ? AND (fermee_le IS NULL OR fermee_le > ?)`,
     )
     .bind(utilisateur, versInstant(maintenant), journee.lever)
     .all<LigneCumul>();
-  const compteurs = new Set<Compteur>([null, ...results.map((s) => s.compteur)]);
+  const compteurs = new Set<Compteur>([null, ...results.filter((s) => s.type === 'travail').map((s) => s.compteur)]);
   const cumuls = new Map([...compteurs].map((c) => [c, cumulDepuis(results, ms(journee.lever), maintenant.getTime(), c)]));
+  // 12/12 : la recherche rapide a son propre quota, compté à part des sessions de travail.
+  cumuls.set(COMPTEUR_RECHERCHE, cumulRechercheS(results, ms(journee.lever), maintenant.getTime()));
   if (config) {
     const actif = await cumulTempsActifS(db, utilisateur, config, journee.lever, maintenant);
     if (actif) cumuls.set(actif.app, (cumuls.get(actif.app) ?? 0) + actif.secondes);
@@ -422,7 +447,63 @@ async function preparer(deps: Dependances, db: D1Database, jeton: JetonAuthentif
   return { maintenant, contexte, version, ouvertes, fins };
 }
 
+/**
+ * Recherche rapide (12/12, spec des écrans §4) : sans tâche, sur un PC, apps choisies comme pour une
+ * session, sans question « Toujours sur… ? ». Le quota du jour (`sessions.recherche_rapide.quota`)
+ * se décompte au temps réel : la fermer (« j'ai fini ») arrête le compteur, et elle se ferme seule
+ * quand il est écoulé. Elle ne compte pas sur le plafond des sessions de travail.
+ */
+async function ouvrirRechercheRapide(deps: Dependances, db: D1Database, jeton: JetonAuthentifie, corps: Corps) {
+  const { maintenant, contexte, version, ouvertes } = await preparer(deps, db, jeton);
+  const { config } = contexte;
+  const regle = config.sessions.rechercheRapide;
+  if (!regle) throw new ErreurApi(409, 'recherche_rapide_absente', "La recherche rapide n'est pas prévue par la configuration (sessions.recherche_rapide).");
+  const appareil = appareilDeLaRequete(jeton, corps.appareil, config);
+  if (config.appareils[appareil]?.type === 'iphone') throw new ErreurApi(409, 'recherche_rapide_pc', 'La recherche rapide s\'ouvre sur un PC.');
+  const apps = deplierApps(config, listeDeTextes(corps, 'apps', { min: 1 }));
+  exigerSessionPossible(deps.moteur, contexte, appareil);
+  const deja = ouvertes.find((s) => s.session.type === 'recherche_rapide');
+  if (deja) throw new ErreurApi(409, 'recherche_deja_ouverte', 'Une recherche rapide est déjà en cours.', { session_id: deja.session.id });
+
+  const journee = deps.moteur.journeeCourante(contexte);
+  const t = maintenant.getTime();
+  const duJour = await chargerSessions(db, jeton.utilisateur, `s.type = 'recherche_rapide' AND (s.fermee_le IS NULL OR s.fermee_le > ?)`, [journee.lever]);
+  const resteS = resteRechercheS(config, duJour.map((x) => x.session), ms(journee.lever), t);
+  if (resteS <= 0) {
+    throw new ErreurApi(409, 'quota_epuise', `Recherche rapide : les ${regle.quotaMin} min du jour sont utilisées.`, { quota_min: regle.quotaMin });
+  }
+  // En dernier, comme pour une session : une ouverture impossible ne se règle pas en écrivant une raison.
+  const raison = raisonDOuverture(config, corps);
+  const session: LigneSession = {
+    id: nouvelIdentifiant('s'),
+    type: 'recherche_rapide',
+    tache_id: null,
+    tache_nom: null,
+    appareil,
+    apps: JSON.stringify(apps),
+    ouverte_le: versInstant(maintenant),
+    fermee_le: null,
+    motif_fin: null,
+    compteur: null,
+    compteur_depuis: null,
+    raison,
+  };
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO sessions (id, utilisateur, type, tache_id, tache_nom, appareil, apps, ouverte_le, version_config, compteur, compteur_depuis, raison)
+         VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, NULL, NULL, ?)`,
+      )
+      .bind(session.id, jeton.utilisateur, session.type, appareil, session.apps, session.ouverte_le, version, session.raison),
+    ...instructionsInvalider(db, jeton.utilisateur),
+  ]);
+  const interdit = debutInterdiction(deps.moteur, contexte, appareil, t, HORIZON_FIN_H);
+  const fin = Math.min(t + resteS * 1000, interdit ?? Infinity);
+  return vueSession(config, { session, question: null }, versInstant(Math.ceil(fin / 1000) * 1000));
+}
+
 export async function ouvrirSession(deps: Dependances, db: D1Database, jeton: JetonAuthentifie, corps: Corps) {
+  if (corps.type === 'recherche_rapide') return ouvrirRechercheRapide(deps, db, jeton, corps);
   const { maintenant, contexte, version, ouvertes } = await preparer(deps, db, jeton);
   const { config } = contexte;
   const appareil = appareilDeLaRequete(jeton, corps.appareil, config);

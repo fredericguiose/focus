@@ -140,5 +140,6 @@ sessions:
   attentes_s: [0, 3, 5, 10, 15, 20]
   # raison_min: 20   # ouvrir une session demande d'écrire pourquoi (au moins 20 caractères) ; absent ou 0 : pas exigé
   delai_nouvelle_tache: "15min"
+  # recherche_rapide: { quota: "20min" }   # recherche rapide sur PC, sans tâche : ce temps par jour, décompté au temps réel
   expiration_question_s: 60
   intervalle_question: { pc: "25min", iphone: "10min" }

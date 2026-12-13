@@ -248,6 +248,22 @@ describe('nuit — pendant le mode sans coucher', () => {
   });
 });
 
+describe('recherche rapide — configuration (12/12)', () => {
+  const avec = (quota: string) => remplacer(EXEMPLE, '  delai_nouvelle_tache: "15min"\n', `  delai_nouvelle_tache: "15min"\n  recherche_rapide: { quota: "${quota}" }\n`);
+
+  it('le quota est lu ; sans la clé, pas de recherche rapide', () => {
+    expect(lireConfig(avec('20min')).sessions.rechercheRapide).toEqual({ quotaMin: 20 });
+    expect(lireConfig(EXEMPLE).sessions.rechercheRapide).toBeUndefined();
+  });
+
+  it('quota nul ou démesuré : refusé', () => {
+    for (const quota of ['0min', '4h']) {
+      const r = validerConfig(avec(quota));
+      expect(r.ok ? [] : r.erreurs).toEqual(['sessions.recherche_rapide.quota : le quota doit être positif, de 3 h au plus']);
+    }
+  });
+});
+
 describe('nuit — configuration', () => {
   const erreurs = (yaml: string) => {
     const r = validerConfig(yaml);

@@ -16,6 +16,7 @@ import type { Dependances, JetonAuthentifie } from './env';
 import { ErreurApi, requeteInvalide } from './erreurs';
 import {
   appareilAutorise,
+  COMPTEUR_RECHERCHE,
   cumulsSessionsS,
   plafondMin,
   eligibleLe,
@@ -705,9 +706,15 @@ function vueSessionsDuJour(config: Config, cumuls: Map<string | null, number>) {
     cumul_min: minutes(app),
     plafond_min: plafondMin(config, app),
   }));
+  // 12/12 : recherche rapide, si la configuration la prévoit : son quota du jour et ce qui en reste.
+  const recherche = config.sessions.rechercheRapide;
+  const utiliseS = cumuls.get(COMPTEUR_RECHERCHE) ?? 0;
   return {
     cumul_min: minutes(null),
     plafond_min: config.sessions.plafondQuotidienMin,
     ...(parApp.length > 0 ? { par_app: parApp } : {}),
+    ...(recherche
+      ? { recherche_rapide: { quota_min: recherche.quotaMin, utilise_min: Math.floor(utiliseS / 60), reste_s: Math.max(0, recherche.quotaMin * 60 - utiliseS) } }
+      : {}),
   };
 }
