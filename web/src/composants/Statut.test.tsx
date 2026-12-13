@@ -88,7 +88,7 @@ describe('parcours de la journée (rendu)', () => {
     const soiree = screen.getByTestId('ouverture-soiree');
     expect(soiree.closest('li')?.textContent).toContain('Soirée libreOuvre à 19:50');
     expect(soiree.textContent).toContain('Tâches P1/P2 du jour1/3−50 min par tâche−50 min par tâche19:50');
-    expect(soiree.textContent).toContain('Objectif atteint : 18:30 (−1 h 20).');
+    expect(soiree.textContent).toContain('La soirée ouvre à 19:50 pour l\'instant. Au plus tôt, l\'objectif atteint : 18:30.');
     expect(screen.getByTestId('bonus-soiree').textContent).toBe('Bonus : tâches finies avant 18:30, ouverture immédiate (dès 16:00)');
     expect(soiree.textContent).toContain('Dont +20 min de report du coucher.');
     expect(screen.queryByText(/Pas encore/)).toBeNull();

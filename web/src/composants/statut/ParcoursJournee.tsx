@@ -92,9 +92,9 @@ function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; 
       </ul>
       {actuelle > tot ? (
         <p className="text-muted-foreground text-xs">
-          {plusieurs ? 'La plus tardive compte. Les deux atteints' : 'Objectif atteint'} :{' '}
-          <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>{' '}
-          <span className="whitespace-nowrap">(−{formaterDuree(Math.round((actuelle - tot) / 60_000))})</span>.
+          {plusieurs ? 'La soirée ouvre à la plus tardive des deux heures : ' : 'La soirée ouvre à '}
+          <span className="text-avertissement font-semibold tabular-nums">{h(actuelle)}</span> pour l'instant. Au plus tôt, {plusieurs ? 'les deux objectifs atteints' : "l'objectif atteint"} :{' '}
+          <span className="text-succes font-semibold tabular-nums">{h(tot)}</span>.
         </p>
       ) : null}
       {bonus ? (
