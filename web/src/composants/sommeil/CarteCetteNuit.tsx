@@ -131,19 +131,15 @@ export function CarteCetteNuit({ statut, maintenant }: { statut: ReponseStatut; 
                   Changer le lever
                 </Button>
               ) : null}
-              {mode && !mode.en_cours ? (
-                <Button size="lg" variant="ghost" className="text-muted-foreground gap-2" disabled={!mode.disponible} onClick={() => setRenoncer(true)}>
+              {/* 13/12 : il n'apparaît que le soir, quand il peut servir ; le jour, il n'a rien à dire. */}
+              {mode && !mode.en_cours && mode.disponible ? (
+                <Button size="lg" variant="ghost" className="text-muted-foreground gap-2" onClick={() => setRenoncer(true)}>
                   <Eye className="size-5" />
                   {nomMode}…
                 </Button>
               ) : null}
             </div>
             {decaler && !sansCoucher && decaler.mode !== 'raison' && decaler.motif ? <p className="text-muted-foreground text-xs">{phrase(decaler.motif)}.</p> : null}
-            {mode && !mode.en_cours && !mode.disponible && mode.motif ? (
-              <p className="text-muted-foreground text-xs">
-                {nomMode} : {mode.motif}.
-              </p>
-            ) : null}
             {!actions.je_vais_dormir.disponible && actions.je_vais_dormir.motif && phase !== 'nuit' ? (
               <p className="text-muted-foreground text-xs">{phrase(actions.je_vais_dormir.motif)}.</p>
             ) : null}

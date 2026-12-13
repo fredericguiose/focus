@@ -67,8 +67,9 @@ describe('page Sommeil — ce que la phase permet', () => {
     expect(bouton(/Je vais dormir/)).not.toBeNull();
     expect(bouton(/Changer l'heure du coucher/)?.disabled).toBe(false);
     expect(screen.queryByText(/décision de nuit/)).toBeNull();
-    expect(bouton(/Mode −6 h/)?.disabled).toBe(true);
-    expect(screen.getByText(/Mode −6 h : à partir de l'ouverture de la soirée, 19:50/)).toBeTruthy();
+    // Le jour, il n'apparaît pas : il ne peut servir qu'une fois la soirée ouverte.
+    expect(bouton(/Mode −6 h/)).toBeNull();
+    expect(screen.queryByText(/à partir de l'ouverture de la soirée/)).toBeNull();
   });
 
   it('soirée : une raison de 50 caractères, sans phrase, autant de fois que voulu (02/12)', async () => {

@@ -43,7 +43,7 @@ export interface AppBloquee {
 }
 
 /** Type d'une condition de mode (conception §2.6), tel que l'API le résume pour l'affichage. */
-export type TypeCondition = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher';
+export type TypeCondition = 'toujours' | 'heure' | 'planning' | 'recap' | 'prioritaires' | 'retard' | 'taches' | 'sous_plancher' | 'planning_du';
 
 export interface ConditionParcours {
   type: TypeCondition;

@@ -2,13 +2,13 @@ import { AlarmClock, Route } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import type { ConditionParcours, EtapeParcours, ReponseStatut } from '@/api/contrat';
+import type { ConditionParcours, EtapeParcours, ReponseStatut, SoireeStatut } from '@/api/contrat';
 import { ICONES_FAMILLE } from '@/composants/statut/CarteMode';
 import { libelleAppareil } from '@/lib/appareils';
 import { type FamilleMode, infoMode, STYLES_FAMILLE } from '@/lib/modes';
 import { appareilPrincipal, type EtapeJour, etapesDuJour } from '@/lib/parcours';
 import { etatCondition, STYLES_ETAT } from '@/lib/etats';
-import { formaterHeureRelative } from '@/lib/temps';
+import { formaterHeure, formaterHeureRelative } from '@/lib/temps';
 import { cn } from '@/lib/utils';
 
 // Classes écrites en entier pour Tailwind.
@@ -44,6 +44,43 @@ function Condition({ c }: { c: ConditionParcours }) {
   );
 }
 
+/**
+ * 13/12 (« c'est pas clair […] le parcours comment tu le présentes ») : la soirée libre s'ouvre à
+ * une heure qui avance avec ce qui est fait. Une ligne par compteur (tâches, retards), avec l'heure
+ * qu'il donne maintenant et celle qu'il donnerait une fois fini ; la plus tardive des deux compte.
+ */
+function OuvertureSoiree({ soiree, fuseau, reportMin }: { soiree: SoireeStatut; fuseau: string; reportMin: number }) {
+  const h = (t: string) => formaterHeure(t, fuseau);
+  const plusieurs = soiree.prorata.length > 1;
+  return (
+    <div className="mt-1.5 grid gap-1.5 text-sm" data-testid="ouverture-soiree">
+      <span className="text-muted-foreground text-xs">Plus tu en fais, plus elle ouvre tôt :</span>
+      <ul className="grid gap-1.5">
+        {soiree.prorata.map((p) => {
+          const fini = p.total === 0 || p.faites === p.total;
+          const quoi = p.taches === 'retards' ? 'Retards rattrapés' : 'Tâches P1/P2 faites';
+          const { Icone, couleur } = STYLES_ETAT[fini ? 'fait' : 'a_faire'];
+          return (
+            <li key={p.taches} className="flex items-start gap-2">
+              <Icone className={cn('mt-0.5 size-4 shrink-0', couleur)} aria-hidden />
+              <span className="min-w-0">
+                <span>
+                  {quoi} : <span className="font-medium tabular-nums">{p.total === 0 ? 'rien à faire' : `${p.faites}/${p.total}`}</span>
+                </span>
+                <span className="text-muted-foreground block text-xs tabular-nums">
+                  {fini || p.ouverture === p.si_tout_fait ? `ouvre à ${h(p.ouverture)}` : `ouvre à ${h(p.ouverture)} pour l'instant · à ${h(p.si_tout_fait)} si tout est fait`}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {plusieurs ? <span className="text-muted-foreground text-xs">C'est l'heure la plus tardive des deux qui compte.</span> : null}
+      {reportMin > 0 ? <span className="text-avertissement text-xs">Dont +{reportMin} min de report du coucher.</span> : null}
+    </div>
+  );
+}
+
 function Pastille({ etape }: { etape: EtapeJour }) {
   if (etape.genre === 'repere') {
     return (
@@ -67,14 +104,26 @@ function Pastille({ etape }: { etape: EtapeJour }) {
   );
 }
 
-function Etape({ etape, fuseau, maintenant, derniere }: { etape: EtapeJour; fuseau: string; maintenant: number; derniere: boolean }) {
+function Etape({ etape, fuseau, maintenant, derniere, soiree, reportMin }: { etape: EtapeJour; fuseau: string; maintenant: number; derniere: boolean; soiree: SoireeStatut | undefined; reportMin: number }) {
   const active = etape.etat === 'active';
   const heure = etape.genre === 'repere' ? etape.heure : etape.heureFixe;
   const nom = etape.genre === 'repere' ? etape.libelle : etape.etape.nom || infoMode(etape.etape.mode).libelle;
   const styles = etape.genre === 'mode' ? STYLES_FAMILLE[infoMode(etape.etape.mode).famille] : null;
-  const conditions = etape.genre === 'mode' && etape.heureFixe === null ? etape.etape.conditions : [];
-  const intro = etape.genre === 'mode' && etape.heureFixe === null ? INTRO[etape.etape.logique] : null;
+  // Une étape passée ne détaille plus rien : ses conditions ne sont plus des choses à faire.
+  const detaillee = etape.genre === 'mode' && etape.heureFixe === null && etape.etat !== 'franchie';
+  const toutes = detaillee ? etape.etape.conditions : [];
+  // Un verrou (il tient tant qu'un fait n'est pas fait) se lit par ses sorties : le fait attendu,
+  // l'heure où il tombe de lui-même, et le retrait de l'engagement s'il le lève (`planning_du`).
+  const verrou = toutes.some((c) => c.niee);
+  const retraitPossible = verrou && toutes.some((c) => c.type === 'planning_du');
+  const conditions = toutes
+    .filter((c) => c.type !== 'planning_du')
+    .map((c) => (verrou && c.type === 'heure' ? { ...c, libelle: c.libelle.replace(/^Avant /, 'Ou tombe de lui-même à ') } : c));
+  const intro = !detaillee ? null : verrou ? "Se lève quand c'est fait :" : INTRO[etape.etape.logique];
   const seulementToujours = conditions.length > 0 && conditions.every((c) => c.type === 'toujours');
+  // La soirée au prorata a sa propre présentation : l'heure à droite, ses compteurs dessous.
+  const ouverture = detaillee && etape.genre === 'mode' && infoMode(etape.etape.mode).famille === 'soiree' && soiree && soiree.prorata.length > 0 ? soiree : null;
+  const heureAffichee = heure ?? (ouverture && etape.etat !== 'active' ? ouverture.ouverture : null);
 
   return (
     <li className={cn('relative grid grid-cols-[2rem_1fr] gap-x-3', etape.etat === 'franchie' && 'opacity-55')} aria-current={active ? 'step' : undefined}>
@@ -93,15 +142,17 @@ function Etape({ etape, fuseau, maintenant, derniere }: { etape: EtapeJour; fuse
                 <span className="text-muted-foreground text-xs">passée</span>
               ) : null}
             </span>
-            {heure ? (
+            {heureAffichee ? (
               <span className="text-sm font-semibold tabular-nums">
-                {etape.genre === 'mode' && etape.cle === 'NIGHT_LOCK' ? 'Coucher ' : ''}
-                {formaterHeureRelative(heure, fuseau, maintenant)}
+                {etape.genre === 'mode' && etape.cle === 'NIGHT_LOCK' ? 'Coucher ' : ouverture ? 'Ouvre à ' : ''}
+                {formaterHeureRelative(heureAffichee, fuseau, maintenant)}
               </span>
             ) : null}
           </div>
           {/* Le mode par défaut n'a rien à dire de plus que son nom (13/12). */}
-          {seulementToujours ? null : conditions.length > 0 ? (
+          {ouverture ? (
+            <OuvertureSoiree soiree={ouverture} fuseau={fuseau} reportMin={reportMin} />
+          ) : seulementToujours ? null : conditions.length > 0 ? (
             <div className="mt-1.5 grid gap-1.5 text-sm">
               {intro ? <span className="text-muted-foreground text-xs">{intro}</span> : null}
               <ul className="grid gap-1.5">
@@ -109,6 +160,7 @@ function Etape({ etape, fuseau, maintenant, derniere }: { etape: EtapeJour; fuse
                   <Condition key={`${c.type}-${i}`} c={c} />
                 ))}
               </ul>
+              {retraitPossible ? <span className="text-muted-foreground text-xs">Ou en retirant l'engagement Planning pour aujourd'hui, avec ta raison.</span> : null}
             </div>
           ) : null}
         </div>
@@ -120,7 +172,8 @@ function Etape({ etape, fuseau, maintenant, derniere }: { etape: EtapeJour; fuse
 /** Le parcours de l'appareil principal, du lever au lever suivant, conditions comprises. */
 export function ParcoursJournee({ statut, maintenant }: { statut: ReponseStatut; maintenant: number }) {
   const principal = appareilPrincipal(statut);
-  const etapes = etapesDuJour(principal, statut.journee);
+  // Le mode sans coucher n'est pas une étape de la journée : il ne se montre que s'il est en cours.
+  const etapes = etapesDuJour(principal, statut.journee)?.filter((e) => !(e.genre === 'mode' && infoMode(e.etape.mode).famille === 'veille' && e.etat !== 'active'));
 
   return (
     <Card className="gap-4">
@@ -134,7 +187,7 @@ export function ParcoursJournee({ statut, maintenant }: { statut: ReponseStatut;
         {etapes ? (
           <ol aria-label="Parcours de la journée">
             {etapes.map((e, i) => (
-              <Etape key={`${e.cle}-${i}`} etape={e} fuseau={statut.journee.fuseau} maintenant={maintenant} derniere={i === etapes.length - 1} />
+              <Etape key={`${e.cle}-${i}`} etape={e} fuseau={statut.journee.fuseau} maintenant={maintenant} derniere={i === etapes.length - 1} soiree={statut.soiree} reportMin={statut.journee.prixDuReportMin} />
             ))}
           </ol>
         ) : (
