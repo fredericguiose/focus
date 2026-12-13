@@ -15,6 +15,7 @@ import (
 	"github.com/fredericguiose/focus/clients/pc/internal/hosts"
 	"github.com/fredericguiose/focus/clients/pc/internal/local"
 	"github.com/fredericguiose/focus/clients/pc/internal/planning"
+	"github.com/fredericguiose/focus/clients/pc/internal/pouls"
 	"github.com/fredericguiose/focus/clients/pc/internal/verrou"
 )
 
@@ -67,6 +68,10 @@ type Demon struct {
 		evenements []api.Evenement
 	}
 	erreurs map[string]string
+	// precedent : trace de vie laissée par le démarrage précédent, tant que l'arrêt qu'elle
+	// révèle n'a pas été constaté ; demarreLe : démarrage de ce focusd (horloge du PC).
+	precedent *pouls.Etat
+	demarreLe time.Time
 
 	reveilReseau chan struct{}
 	rafraichiMu  sync.Mutex // RafraichirMaintenant : une demande à la fois
@@ -144,6 +149,7 @@ func (d *Demon) Rafraichir(ctx context.Context) error {
 		d.o.Journal.Info("planning reçu", "config_version", p.ConfigVersion, "decalage", h.Decalage.Round(time.Millisecond))
 	}
 	d.plan, d.horloge, d.horsLigne, d.erreurAPI = p, h, false, ""
+	d.constaterLArret(h, recu)
 	presentes := map[string]*planning.Session{}
 	for i := range p.Sessions {
 		presentes[p.Sessions[i].ID] = &p.Sessions[i]
@@ -250,6 +256,39 @@ func (d *Demon) Reconnexion(r verrou.Reconnexion) {
 		Type: "reconnexion", Le: d.horloge.Maintenant(r.Le), Compte: r.Compte, Session: r.Session,
 	}))
 	d.reveiller()
+}
+
+// SuivreLesArrets donne au démon ce que la trace de vie disait avant ce démarrage (12/12).
+// L'arrêt éventuel est constaté au premier planning reçu : l'horloge est alors calée sur le
+// serveur, comme pour tout ce que focusd lui envoie (§4.3).
+func (d *Demon) SuivreLesArrets(precedent pouls.Etat, demarreLe time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.precedent, d.demarreLe = &precedent, demarreLe
+}
+
+// constaterLArret date l'arrêt que la trace de vie révèle (fin = démarrage de ce focusd), le
+// journalise et le met en file pour le serveur. Appelée sous le verrou, une fois par démarrage.
+func (d *Demon) constaterLArret(h planning.Horloge, recu time.Time) {
+	if d.precedent == nil {
+		return
+	}
+	// Durée écoulée depuis le démarrage : lue sur l'horloge monotone, un saut de l'horloge du PC
+	// entre-temps (synchronisation NTP au démarrage) ne la fausse pas.
+	demarrage := h.Maintenant(recu).Add(-recu.Sub(d.demarreLe))
+	if p := d.precedent.ArretASignaler(demarrage); p != nil {
+		d.o.Journal.Warn("focusd était arrêté", "debut", p.Debut, "fin", p.Fin, "duree", p.Fin.Sub(p.Debut).Round(time.Second).String(), "cause", p.Cause)
+		fin := p.Fin
+		d.enAttente.evenements = borner(append(d.enAttente.evenements, api.Evenement{Type: "arret", Le: p.Debut, Fin: &fin, Cause: p.Cause}))
+	}
+	d.precedent = nil
+}
+
+// Maintenant : l'heure du serveur d'après le dernier décalage connu (trace de vie de focusd).
+func (d *Demon) Maintenant() time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.maintenant()
 }
 
 func (d *Demon) reveiller() {

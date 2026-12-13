@@ -5,6 +5,7 @@ import { dettesHebdomadaires, lundiDe, nuitsDeLaSemaine, SEMAINES_DE_BILAN, sema
 import { JOURS_DU_JOURNAL_DES_LEVERS } from '../../core/src/levers';
 import { JOURS_SEMAINE, jourSemaine } from '../../core/src/temps';
 import { etatSynchroAgenda } from './agenda';
+import { arretsDepuis } from './arrets';
 import { lireMesuresDesEngagements, lireSuiviDesMesures } from './coches';
 import { etatSynchroHevy } from './hevy';
 import { usagesDesEtiquettes } from './planifie';
@@ -426,7 +427,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
   const { config } = contexte;
   const journee = deps.moteur.journeeCourante(contexte);
   const jourCivil = dateLocale(maintenant, journee.fuseau);
-  const [pings, etiquettes, sessions, cumuls, sommeil, synchro, seances, synchroSeances, figes, agenda, suivi] = await Promise.all([
+  const [pings, etiquettes, sessions, cumuls, sommeil, synchro, seances, synchroSeances, figes, agenda, suivi, arrets] = await Promise.all([
     db
       .prepare(
         `SELECT nom, MAX(vu_le) AS vu_le FROM appareils
@@ -444,6 +445,8 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     prevusFiges(db, jeton.utilisateur, ajouterJours(journee.date, -JOURS_DU_JOURNAL_DES_LEVERS - 1)),
     etatSynchroAgenda(db, jeton.utilisateur),
     lireSuiviDesMesures(db, jeton.utilisateur),
+    // Arrêts du client depuis lundi (12/12) : focusd coupé à la main ou sans trace d'arrêt propre.
+    arretsDepuis(db, jeton.utilisateur, versInstant(debutJourLocal(lundiDe(jourCivil), journee.fuseau))),
   ]);
   const vuLe = new Map(pings.results.map((p) => [p.nom, p.vu_le]));
   const phase = phaseDe(journee, maintenant);
@@ -461,6 +464,7 @@ async function calculerStatut(deps: Dependances, db: D1Database, jeton: JetonAut
     phase,
     actions: actionsPossibles(journee, phase),
     reports_coucher_semaine: reportsCoucherSemaine(deps.moteur, contexte, journee.date),
+    arrets_semaine: arrets,
     soiree: vueSoiree(deps.moteur, contexte, journee),
     // 02/12 : un engagement du jour se retire ou se décale avant son heure (CDC §17).
     engagements_du_jour: deps.moteur.engagementsPrevus(contexte, journee.date).map(vueEngagement),

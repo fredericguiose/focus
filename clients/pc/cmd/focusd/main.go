@@ -28,6 +28,7 @@ import (
 	"github.com/fredericguiose/focus/clients/pc/internal/demon"
 	"github.com/fredericguiose/focus/clients/pc/internal/hosts"
 	"github.com/fredericguiose/focus/clients/pc/internal/local"
+	"github.com/fredericguiose/focus/clients/pc/internal/pouls"
 	"github.com/fredericguiose/focus/clients/pc/internal/verrou"
 	"github.com/kardianos/service"
 )
@@ -148,6 +149,9 @@ type programme struct {
 	o       options
 	annuler context.CancelFunc
 	fini    sync.WaitGroup
+	// trace : trace de vie du service démarré ; maintenant : l'heure du serveur vue par le démon.
+	trace      *pouls.Trace
+	maintenant func() time.Time
 }
 
 func (p *programme) Start(s service.Service) error {
@@ -165,6 +169,20 @@ func (p *programme) Start(s service.Service) error {
 }
 
 func (p *programme) Stop(s service.Service) error {
+	return p.arreter(pouls.CauseDeLArret())
+}
+
+// Shutdown (service.Shutdowner) : Windows prévient par un ordre à part que la machine s'éteint.
+// Sous Linux, systemd n'envoie qu'un signal : la cause est lue dans l'état du système.
+func (p *programme) Shutdown(s service.Service) error {
+	return p.arreter(pouls.CauseSysteme)
+}
+
+// arreter note l'ordre d'arrêt et sa cause avant de couper (12/12).
+func (p *programme) arreter(cause string) error {
+	if p.trace != nil {
+		_ = p.trace.MarquerArret(p.maintenant(), cause)
+	}
 	if p.annuler != nil {
 		p.annuler()
 	}
@@ -271,6 +289,22 @@ func (p *programme) executer(ctx context.Context, pret chan<- error) error {
 	}()
 	j.Info("focusd démarré", "appareil", cfg.Appareil, "api", cfg.API, "sans_effet", p.o.sansEffet,
 		"hosts", map[bool]string{true: cfg.HostsFichier, false: hosts.CheminSysteme()}[cfg.HostsFichier != ""])
+
+	// Trace de vie (12/12) : ce que le démarrage précédent a laissé sur disque dit si focusd a été
+	// arrêté, depuis quand et pourquoi. Le démon le constate à son premier planning ; les traces
+	// reprennent tout de suite. Pas en mode sans effet : un essai n'est pas un arrêt du service.
+	if !p.o.sansEffet {
+		trace := pouls.Ouvrir(filepath.Join(cfg.EtatDossier, "pouls.json"))
+		d.SuivreLesArrets(trace.Lire(), time.Now())
+		p.trace, p.maintenant = trace, d.Maintenant
+		derniere := ""
+		go trace.Battre(ctx, d.Maintenant, func(err error) {
+			if err.Error() != derniere { // une ligne par panne, pas une toutes les 30 s
+				derniere = err.Error()
+				j.Warn("trace de vie non écrite", "erreur", err)
+			}
+		})
+	}
 	pret <- nil
 
 	d.Executer(ctx)

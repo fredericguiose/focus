@@ -68,12 +68,15 @@ type Accuse struct {
 }
 
 // Evenement : forme lue par l'API (`{ type: "reconnexion", debut, duree_s? }`) ; compte et
-// session sont ignorés par l'API mais gardés pour le journal.
+// session sont ignorés par l'API mais gardés pour le journal. Type « arret » (12/12) : focusd
+// ne tournait pas de `debut` à `fin`, pour cette `cause` (systeme, service, inconnue).
 type Evenement struct {
-	Type    string    `json:"type"`
-	Le      time.Time `json:"debut"`
-	Compte  string    `json:"compte,omitempty"`
-	Session string    `json:"session,omitempty"`
+	Type    string     `json:"type"`
+	Le      time.Time  `json:"debut"`
+	Compte  string     `json:"compte,omitempty"`
+	Session string     `json:"session,omitempty"`
+	Fin     *time.Time `json:"fin,omitempty"`
+	Cause   string     `json:"cause,omitempty"`
 }
 
 type OuvertureSession struct {

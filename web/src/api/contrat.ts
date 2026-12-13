@@ -352,6 +352,17 @@ export interface ReportsCoucherSemaine {
   reports: { nuit: DateLocale; le: Instant; avant: Instant; apres: Instant; raison: string | null }[];
 }
 
+/**
+ * Arrêts du client d'un appareil depuis lundi (12/12) : focusd coupé alors que le PC continuait
+ * (`service`), ou sans trace d'arrêt propre (`inconnue`). Les extinctions du PC n'y sont pas.
+ */
+export interface ArretsSemaine {
+  depuis: Instant;
+  nombre: number;
+  duree_min: number;
+  arrets: { appareil: string; debut: Instant; fin: Instant; duree_min: number; cause: 'service' | 'inconnue' | 'systeme' }[];
+}
+
 export interface ReponseStatut {
   heure_serveur: Instant;
   config_version: string | null;
@@ -400,6 +411,8 @@ export interface ReponseStatut {
   actions?: ActionsStatut;
   /** Couchers repoussés de la semaine (02/12) ; `alerte` au-delà de 2, pour le bilan. */
   reports_coucher_semaine?: ReportsCoucherSemaine;
+  /** Arrêts du client depuis lundi, hors extinctions du PC (12/12) ; absent d'une API plus ancienne. */
+  arrets_semaine?: ArretsSemaine;
   soiree?: SoireeStatut;
   /** Engagements du jour courant (02/12) : retirer ou décaler avant leur heure. */
   engagements_du_jour?: EngagementDemain[];

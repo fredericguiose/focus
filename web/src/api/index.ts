@@ -23,9 +23,19 @@ function etiquettesManquantesDemandees(): string[] | undefined {
   return valeur ? valeur.split(',').filter(Boolean) : undefined;
 }
 
+/** Mode simulé seulement : `?arrets=1` affiche l'alerte des arrêts de Focus de la semaine. */
+function arretsDemandes(): boolean {
+  return new URLSearchParams(window.location.search).has('arrets');
+}
+
 /** `jeton` null : sans jeton (identité donnée par Cloudflare Access en ligne, ou utilisateur local). */
 export function creerApi(jeton: string | null): ApiFocus {
   return API_SIMULEE
-    ? creerApiSimulee({ phase: phaseDemandee(), scenario: scenarioDemande(), etiquettesManquantes: etiquettesManquantesDemandees() })
+    ? creerApiSimulee({
+        phase: phaseDemandee(),
+        scenario: scenarioDemande(),
+        etiquettesManquantes: etiquettesManquantesDemandees(),
+        arrets: arretsDemandes(),
+      })
     : creerApiHttp(jeton);
 }

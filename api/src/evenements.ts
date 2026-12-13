@@ -1,4 +1,6 @@
 // Accusés de pose et lots d'événements envoyés par les appareils.
+import { CAUSES_ARRET, type CauseArret } from './arrets';
+import { instructionsInvalider } from './cache';
 import { chargerConfigActive, chargerContexte } from './contexte';
 import type { Dependances, JetonAuthentifie } from './env';
 import { requeteInvalide } from './erreurs';
@@ -39,7 +41,14 @@ interface Acces {
   decision: 'passe' | 'bloque';
 }
 
-type Lu = { type: 'reconnexion'; valeur: Reconnexion } | { type: 'acces'; valeur: Acces } | { erreur: string };
+/** Le client ne tournait pas de `debut` à `fin` (12/12). */
+interface ArretRecu {
+  debut: string;
+  fin: string;
+  cause: CauseArret;
+}
+
+type Lu = { type: 'reconnexion'; valeur: Reconnexion } | { type: 'acces'; valeur: Acces } | { type: 'arret'; valeur: ArretRecu } | { erreur: string };
 
 function lireEvenement(e: unknown): Lu {
   if (typeof e !== 'object' || e === null) return { erreur: 'objet attendu' };
@@ -67,7 +76,14 @@ function lireEvenement(e: unknown): Lu {
       },
     };
   }
-  return { erreur: 'type : « reconnexion » ou « acces » attendu' };
+  if (o.type === 'arret') {
+    if (!estInstant(o.debut)) return { erreur: 'debut : instant ISO 8601 attendu' };
+    if (!estInstant(o.fin)) return { erreur: 'fin : instant ISO 8601 attendu' };
+    if (Date.parse(o.fin) < Date.parse(o.debut)) return { erreur: 'fin : avant le début' };
+    if (!(CAUSES_ARRET as readonly unknown[]).includes(o.cause)) return { erreur: `cause : un parmi ${CAUSES_ARRET.join(', ')}` };
+    return { type: 'arret', valeur: { debut: versInstant(new Date(Date.parse(o.debut))), fin: versInstant(new Date(Date.parse(o.fin))), cause: o.cause as CauseArret } };
+  }
+  return { erreur: 'type : « reconnexion », « acces » ou « arret » attendu' };
 }
 
 export async function enregistrerEvenements(deps: Dependances, db: D1Database, jeton: JetonAuthentifie, corps: Corps) {
@@ -77,11 +93,13 @@ export async function enregistrerEvenements(deps: Dependances, db: D1Database, j
 
   const reconnexions: Reconnexion[] = [];
   const acces: Acces[] = [];
+  const arrets: ArretRecu[] = [];
   const rejetes: { index: number; raison: string }[] = [];
   liste.forEach((e, index) => {
     const lu = lireEvenement(e);
     if ('erreur' in lu) rejetes.push({ index, raison: lu.erreur });
     else if (lu.type === 'reconnexion') reconnexions.push(lu.valeur);
+    else if (lu.type === 'arret') arrets.push(lu.valeur);
     else acces.push(lu.valeur);
   });
 
@@ -129,14 +147,28 @@ export async function enregistrerEvenements(deps: Dependances, db: D1Database, j
         .bind(u, appareil, JSON.stringify(inconnues)),
     );
   }
+  // Arrêts du client (12/12) : rares, mais le statut les montre : son résultat gardé est effacé.
+  const rangArrets = instructions.length;
+  if (arrets.length > 0) {
+    instructions.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO arrets (utilisateur, appareil, debut, fin, cause, recu_le)
+           SELECT ?, ?, json_extract(value, '$.debut'), json_extract(value, '$.fin'), json_extract(value, '$.cause'), ? FROM json_each(?)`,
+        )
+        .bind(u, appareil, recuLe, JSON.stringify(arrets)),
+      ...instructionsInvalider(db, u),
+    );
+  }
   const resultats = instructions.length > 0 ? await db.batch(instructions) : [];
   const ecrits = (i: number) => resultats[i]?.meta.changes ?? 0;
   const nbReconnexions = reconnexions.length > 0 ? ecrits(0) : 0;
   const nbAcces = acces.length > 0 ? ecrits(reconnexions.length > 0 ? 1 : 0) : 0;
+  const nbArrets = arrets.length > 0 ? ecrits(rangArrets) : 0;
   return {
     recus: liste.length,
-    enregistres: { reconnexion: nbReconnexions, acces: nbAcces },
-    doublons_ignores: reconnexions.length + acces.length - nbReconnexions - nbAcces,
+    enregistres: { reconnexion: nbReconnexions, acces: nbAcces, arret: nbArrets },
+    doublons_ignores: reconnexions.length + acces.length + arrets.length - nbReconnexions - nbAcces - nbArrets,
     rejetes,
   };
 }

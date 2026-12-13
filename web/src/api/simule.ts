@@ -11,6 +11,7 @@ import type {
   ActionsStatut,
   ApiFocus,
   AppBloquee,
+  ArretsSemaine,
   CorpsDecalageSuite,
   CorpsDeplacement,
   CorpsException,
@@ -189,6 +190,8 @@ export interface OptionsSimulation {
   faits?: Partial<FaitsSimules>;
   /** Étiquettes Todoist à donner pour introuvables (`?etiquettes_manquantes=planning,recap`) : l'alerte s'affiche. */
   etiquettesManquantes?: string[];
+  /** Arrêts de Focus cette semaine (`?arrets=1`) : l'alerte s'affiche, avec une nuit coupée et un arrêt sans trace. */
+  arrets?: boolean;
 }
 
 /** Faits Todoist que les conditions des modes lisent (§2.6), figés dans la simulation. */
@@ -1067,6 +1070,23 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
   }
 
   /** Comme l'API : vérifiées une fois par jour ; rôles déduits de la config simulée (planning, recap exclues). */
+  /** Sans l'option `arrets` : aucun arrêt. Avec : la nuit dernière coupée à la main, et un arrêt sans trace hier. */
+  function arretsSemaine(t: number): ArretsSemaine {
+    const jour = dateCourante(t);
+    const lundi = ajouterJours(jour, -((jourDeSemaine(jour) + 6) % 7));
+    const depuis = versInstant(instantLocal(lundi, '00:00', fuseau));
+    if (!options.arrets) return { depuis, nombre: 0, duree_min: 0, arrets: [] };
+    const nuit = { debut: instantLocal(ajouterJours(jour, -1), '23:15', fuseau), fin: instantLocal(jour, '10:08', fuseau) };
+    const hier = { debut: instantLocal(ajouterJours(jour, -1), '15:00', fuseau), fin: instantLocal(ajouterJours(jour, -1), '15:40', fuseau) };
+    const arrets = [
+      { ...hier, cause: 'inconnue' as const },
+      { ...nuit, cause: 'service' as const },
+    ]
+      .filter((a) => a.fin <= t && a.fin >= Date.parse(depuis))
+      .map((a) => ({ appareil: 'pc_linux', debut: versInstant(a.debut), fin: versInstant(a.fin), duree_min: Math.round((a.fin - a.debut) / MINUTE), cause: a.cause }));
+    return { depuis, nombre: arrets.length, duree_min: arrets.reduce((total, a) => total + a.duree_min, 0), arrets };
+  }
+
   function etatTodoist(t: number): EtatTodoist {
     const manquantes = options.etiquettesManquantes ?? [];
     const usages = (e: string): UsageEtiquette[] => (e === 'planning' ? ['planning', 'exclusion'] : e === 'recap' ? ['recap', 'exclusion'] : ['condition']);
@@ -1180,6 +1200,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
           engagements_du_jour: engagementsDuJourVue(t),
           engagements_demain: engagementsDemain(t),
           reports_coucher_semaine: reportsCoucherSemaine(t),
+          arrets_semaine: arretsSemaine(t),
           soiree: soireeSimulee(t),
           ...engagementsVerifies(t),
           seances_mesurees: { derniere_synchro: versInstant(t - 35 * MINUTE), erreur: null },

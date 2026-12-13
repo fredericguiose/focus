@@ -396,6 +396,7 @@ describe('conversion du statut : aucun champ de l’API perdu', () => {
     phase: 'journee',
     actions: { je_vais_dormir: { disponible: true, motif: null }, decaler_coucher: { mode: 'raison', motif: null } },
     reports_coucher_semaine: { debut: '2026-11-01', fin: '2026-11-07', nombre: 0, alerte: false, reports: [] },
+    arrets_semaine: { depuis: '2026-11-02T03:00:00Z', nombre: 0, duree_min: 0, arrets: [] },
     soiree: { ouverture: '2026-11-03T23:20:00Z', prorata: [] },
     engagements_du_jour: [],
     engagements_demain: [],

@@ -537,7 +537,7 @@ désactivé. En local, un seul hôte sert tout. Détails, routes par hôte et mi
 |---|---|---|---|
 | GET | `/v1/planning` | appareil | planning de l'appareil (§4.3) ; vaut ping (met à jour `vu_le`) |
 | POST | `/v1/accuses` | appareil | `{ action, pose_le }` : verrou posé ; `pose_le` à plus de 2 jours de l'heure du serveur : 400 |
-| POST | `/v1/evenements` | appareil | lot : `{ type: reconnexion \| acces, ... }` |
+| POST | `/v1/evenements` | appareil | lot : `{ type: reconnexion \| acces \| arret, ... }` ; `arret` (12/12) : `{ debut, fin, cause: systeme \| service \| inconnue }`, le client ne tournait pas pendant cette période (§5) |
 | GET | `/v1/statut` | interface | mode par appareil et raison, journée (lever, coucher, ouverture), phase, actions possibles, engagements de demain, dette des 7 dernières nuits, régularité des couchers et des levers, sessions, dernier ping (§4.6) |
 | POST | `/v1/actualiser` | interface | bouton « actualiser » de la web app : synchro Todoist immédiate de l'utilisateur (code du cron, `rafraichirTodoist` ; elle compte pour la cadence `synchro.todoist`), cache des calculs effacé (statut et plannings), renvoie le statut frais (même corps que `GET /v1/statut`). Anti-abus : au plus une synchro forcée toutes les 15 s par utilisateur (verrou `synchro_forcee:<utilisateur>` à échéance), au-delà le cache est seulement effacé. Todoist en panne : 502 `todoist_indisponible` |
 | GET | `/v1/taches` | interface, appareil | tâches du jour éligibles à une session (`eligible_le` : création + 15 min) ; `raison_min` (12/12) : longueur de la raison à demander avant d'ouvrir une session, 0 si elle n'est pas exigée |
@@ -876,6 +876,12 @@ Champs calculés à partir de la journée courante J (contrat partagé avec la w
   si_rien_fait, bonus_des }] }` (`detailOuverture` du moteur), une entrée par condition au prorata
   du mode qui porte `$ouverture` (dimanche : P1/P2 et retards ; vide sans prorata) : l'heure si rien
   de plus n'est fait, si tout est fait, et le plancher du bonus, prix du report compris.
+- `arrets_semaine` (12/12) : `{ depuis, nombre, duree_min, arrets: [{ appareil, debut, fin,
+  duree_min, cause }] }` : arrêts du client d'un appareil finis depuis lundi 00:00 (fuseau de la
+  routine), hors cause `systeme` (un PC éteint n'est pas un arrêt de Focus). Table `arrets`
+  (migration 0010), remplie par `POST /v1/evenements` ; l'arrivée d'un arrêt efface le statut
+  gardé. Repris par `GET /v1/aiguillage`. Le tableau de bord l'affiche en alerte seulement s'il
+  y en a (« Focus coupé 1 fois cette semaine : 10 h 53 sans blocage »).
 - `reports_coucher_semaine` (02/12) : `{ debut, fin, nombre, alerte, reports: [{ nuit, le, avant,
   apres, raison }] }`, couchers repoussés des nuits de la semaine (découpage de la dette : du
   dimanche soir au samedi soir) ; `alerte` au-delà de 2, pour le bilan.
@@ -1130,6 +1136,19 @@ l'utilisateur, affiche les questions et l'ouverture de session). Ils se parlent 
   (jamais de compte désactivé, 01/11 : pas de risque d'être enfermé dehors si le service plante).
 - Service : `kardianos/service`. Questions : `ncruces/zenity` (sous Linux, le programme
   `zenity` doit être installé).
+- Arrêts journalisés (12/12, paquet `pouls`) : `focusd` écrit toutes les 30 s une trace de vie
+  dans `<dossier d'état>/pouls.json` (`{ vu, arret? }`) et, à l'ordre d'arrêt du service, note
+  l'heure et la cause : `systeme` (la machine s'éteint ou redémarre : sous Linux
+  `systemctl is-system-running` répond `stopping`, sous Windows l'ordre `Shutdown` du service),
+  `service` (seul le service est arrêté, la machine continue). À son démarrage suivant, il lit la
+  trace : arrêt propre → son heure et sa cause ; pas de marque d'arrêt → l'arrêt part de la
+  dernière trace de vie, cause `inconnue` (tué, plantage, coupure de courant). En dessous de
+  2 minutes, rien n'est signalé (mise à jour, relance par systemd). L'arrêt est daté à l'heure du
+  serveur au premier planning reçu (fin = démarrage de ce `focusd`, calculé sur l'horloge
+  monotone), écrit au journal (« focusd était arrêté ») et envoyé avec les événements (type
+  `arret`). Une mise en veille n'est pas un arrêt : le processus reprend, il ne redémarre pas.
+  Limite assumée : avec les droits root, on peut effacer la trace ; le but est de rendre l'arrêt
+  visible, pas de résister à root.
 - Règle : une bibliothèque multi-plateforme d'abord ; sinon une fonction en deux fichiers
   (`_linux.go`, `_windows.go`) derrière la même interface. Bibliothèques vérifiées avant ajout.
 

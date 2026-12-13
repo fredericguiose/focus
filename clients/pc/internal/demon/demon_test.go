@@ -18,6 +18,7 @@ import (
 	"github.com/fredericguiose/focus/clients/pc/internal/api"
 	"github.com/fredericguiose/focus/clients/pc/internal/hosts"
 	"github.com/fredericguiose/focus/clients/pc/internal/local"
+	"github.com/fredericguiose/focus/clients/pc/internal/pouls"
 	"github.com/fredericguiose/focus/clients/pc/internal/verrou"
 )
 
@@ -323,6 +324,56 @@ func TestReconnexionEnvoyee(t *testing.T) {
 	e := b.api.evenements[0]
 	if e.Type != "reconnexion" || e.Compte != "alice" || !e.Le.Equal(time.Date(2026, 11, 3, 21, 0, 0, 0, time.UTC)) {
 		t.Errorf("événement %+v", e)
+	}
+}
+
+func TestArretConstateAuPremierPlanning(t *testing.T) {
+	// 12/12 : focusd arrêté à la main à 10:07 (heure du serveur), redémarré hors ligne. Le premier
+	// planning arrive 3 minutes après le démarrage et dit qu'il est 21:00 au serveur : focusd a
+	// donc démarré à 20:57, quelle que soit l'heure que donne l'horloge du PC.
+	b := nouveauBanc(t, "")
+	ctx := context.Background()
+	debut := time.Date(2026, 11, 3, 10, 7, 0, 0, time.UTC)
+	b.d.SuivreLesArrets(pouls.Etat{Vu: debut, Arret: &pouls.Arret{Le: debut, Cause: pouls.CauseService}}, b.horloge.lire())
+	b.panne(true)
+	if err := b.d.Rafraichir(ctx); err == nil {
+		t.Fatal("la panne devait faire échouer le planning")
+	}
+	if len(b.api.evenements) != 0 {
+		t.Fatalf("rien ne part hors ligne : %+v", b.api.evenements)
+	}
+	b.horloge.avancer(3 * time.Minute)
+	b.panne(false)
+	if err := b.d.Rafraichir(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.api.evenements) != 1 {
+		t.Fatalf("événements %+v", b.api.evenements)
+	}
+	e := b.api.evenements[0]
+	fin := time.Date(2026, 11, 3, 20, 57, 0, 0, time.UTC)
+	if e.Type != "arret" || !e.Le.Equal(debut) || e.Fin == nil || !e.Fin.Equal(fin) || e.Cause != "service" {
+		t.Errorf("événement %+v", e)
+	}
+	// Constaté une seule fois : le planning suivant ne le renvoie pas.
+	if err := b.d.Rafraichir(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.api.evenements) != 1 {
+		t.Errorf("arrêt renvoyé : %+v", b.api.evenements)
+	}
+}
+
+func TestRelanceCourteNonSignalee(t *testing.T) {
+	// Mise à jour ou relance par systemd : la trace date de 40 s, rien ne part.
+	b := nouveauBanc(t, "")
+	vu := time.Date(2026, 11, 3, 20, 59, 20, 0, time.UTC) // heure du serveur
+	b.d.SuivreLesArrets(pouls.Etat{Vu: vu}, b.horloge.lire())
+	if err := b.d.Rafraichir(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.api.evenements) != 0 {
+		t.Errorf("relance courte signalée : %+v", b.api.evenements)
 	}
 }
 

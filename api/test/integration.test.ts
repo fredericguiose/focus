@@ -130,7 +130,7 @@ describe('intégration : vrai moteur + exemple.yaml', () => {
     });
     expect(lot.corps).toEqual({
       recus: 5,
-      enregistres: { reconnexion: 1, acces: 2 },
+      enregistres: { reconnexion: 1, acces: 2, arret: 0 },
       doublons_ignores: 1,
       rejetes: [{ index: 4, raison: expect.any(String) }],
     });
