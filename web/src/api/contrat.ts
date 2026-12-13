@@ -443,10 +443,74 @@ export interface CorpsReponseQuestion {
   reponse: 'continue' | 'arrete';
 }
 
+/**
+ * État d'un engagement un jour donné (GET /v1/engagements). Avec preuve mesurée : les statuts
+ * vérifiés. Sans preuve (ex. cours) : `prevu` à venir, `passe` ensuite, `retire` s'il a été retiré.
+ */
+export type EtatEngagement = StatutEngagement | 'prevu' | 'passe' | 'retire';
+
+export interface EngagementAuCalendrier {
+  id: string;
+  nom: string;
+  heure: Instant | null;
+  obligatoire: boolean;
+  origine: 'routine' | 'exception';
+  verifiable: boolean;
+  etat: EtatEngagement;
+  /** Arrivé ce jour-là par un déplacement : son jour d'origine. */
+  deplace_de: DateLocale | null;
+}
+
+export interface EngagementAuCatalogue {
+  id: string;
+  nom: string;
+  verifiable: boolean;
+  /** Heure habituelle (« HH:MM ») et préparation, si la configuration en donne. */
+  heure: string | null;
+  preparation_min: number | null;
+}
+
+export interface JourDEngagements {
+  date: DateLocale;
+  /** Faux pour un jour passé : on ne le modifie plus. */
+  modifiable: boolean;
+  engagements: EngagementAuCalendrier[];
+}
+
+/**
+ * GET /v1/engagements?mois=AAAA-MM. `jours` couvre des semaines entières : du lundi qui précède
+ * le 1er au dimanche qui suit le dernier jour du mois.
+ */
+export interface ReponseEngagements {
+  mois: string;
+  aujourdhui: DateLocale;
+  jours: JourDEngagements[];
+  /** Les engagements de la configuration : ce qu'on peut ajouter à un jour. */
+  catalogue: EngagementAuCatalogue[];
+}
+
 /** POST /v1/exceptions/prix et POST /v1/exceptions (envoyé à plat : voir fil.ts). */
 export interface CorpsException {
   demande: DemandeException;
   friction?: FrictionFournie;
+}
+
+/**
+ * Déplacer un engagement d'un jour à un autre (`type: 'deplace'`). L'API retire et ajoute en une
+ * seule opération : tout est écrit, ou rien. `heure` absente : l'engagement arrive sans heure.
+ */
+export interface CorpsDeplacement {
+  date: DateLocale;
+  vers: DateLocale;
+  engagement: string;
+  heure?: string;
+  friction?: FrictionFournie;
+}
+
+/** Prix d'un déplacement : la nuit d'avant le jour quitté, puis celle d'avant le jour d'arrivée. */
+export interface PrixDeplacement {
+  retrait: PrixException;
+  ajout: PrixException;
 }
 
 /**
@@ -482,6 +546,10 @@ export interface ApiFocus {
   fermerSession(sessionId: string): Promise<void>;
   prixException(corps: CorpsException): Promise<PrixException>;
   enregistrerException(corps: CorpsException): Promise<void>;
+  prixDeplacement(corps: CorpsDeplacement): Promise<PrixDeplacement>;
+  deplacer(corps: CorpsDeplacement): Promise<void>;
+  /** Mois « AAAA-MM » (défaut : le mois en cours). */
+  engagements(mois?: string): Promise<ReponseEngagements>;
   connecteurs(): Promise<ReponseConnecteurs>;
   /** URL d'autorisation Google, où envoyer le navigateur. */
   connecterGoogle(): Promise<{ url: string }>;

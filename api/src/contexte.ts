@@ -187,6 +187,18 @@ function versException(l: LigneException): Exception {
   };
 }
 
+/** Exceptions non annulées dont le jour est entre `du` et `au` (inclus) : pour relire une semaine passée. */
+export async function exceptionsEntre(db: D1Database, utilisateur: string, du: DateLocale, au: DateLocale): Promise<Exception[]> {
+  const lignes = await db
+    .prepare(
+      `SELECT id, details, cree_le, raison, pendant_nuit, nuit_decision FROM exceptions
+       WHERE utilisateur = ? AND annulee_le IS NULL AND jour >= ? AND jour <= ? ORDER BY cree_le, rowid`,
+    )
+    .bind(utilisateur, du, au)
+    .all<LigneException>();
+  return lignes.results.map(versException);
+}
+
 export function nouvelIdentifiant(prefixe: string): string {
   return `${prefixe}_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`;
 }

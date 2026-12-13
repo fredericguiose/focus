@@ -1,0 +1,26 @@
+import { Check, Circle, CircleDashed, Dot, type LucideIcon, Minus, X } from 'lucide-react';
+
+import type { EngagementAuCalendrier, EtatEngagement } from '@/api/contrat';
+
+/** « à faire » d'un jour à venir se lit « à venir » : seul celui d'aujourd'hui presse. */
+export type EtatAffiche = EtatEngagement | 'a_venir';
+
+export function etatAffiche(e: EngagementAuCalendrier, date: string, aujourdhui: string): EtatAffiche {
+  return e.etat === 'a_faire' && date > aujourdhui ? 'a_venir' : e.etat;
+}
+
+/** `pastille` : fond et texte d'une pastille ; `point` : le point du mois compact (téléphone) ; `barre` : nom barré. */
+export const ETATS: Record<EtatAffiche, { libelle: string; icone: LucideIcon; pastille: string; point: string; barre?: true }> = {
+  fait: { libelle: 'Fait', icone: Check, pastille: 'bg-succes/15 text-succes', point: 'bg-succes' },
+  a_faire: { libelle: 'À faire aujourd’hui', icone: Circle, pastille: 'bg-avertissement/15 text-avertissement', point: 'bg-avertissement' },
+  a_venir: { libelle: 'À venir', icone: Circle, pastille: 'bg-secondary text-secondary-foreground', point: 'bg-muted-foreground/60' },
+  prevu: { libelle: 'Prévu', icone: Circle, pastille: 'bg-secondary text-secondary-foreground', point: 'bg-muted-foreground/60' },
+  passe: { libelle: 'Passé, sans preuve mesurée', icone: Dot, pastille: 'text-muted-foreground bg-muted/50', point: 'bg-muted-foreground/30' },
+  retire: { libelle: 'Retiré', icone: Minus, pastille: 'text-muted-foreground', point: 'border-muted-foreground/50 border', barre: true },
+  saute_declare: { libelle: 'Retiré à l’avance', icone: Minus, pastille: 'text-muted-foreground', point: 'border-muted-foreground/50 border', barre: true },
+  saute_non_declare: { libelle: 'Sauté', icone: X, pastille: 'bg-destructive/10 text-destructive dark:bg-destructive/20', point: 'bg-destructive' },
+  facultatif_non_fait: { libelle: 'Non fait (facultatif)', icone: CircleDashed, pastille: 'text-muted-foreground border border-dashed', point: 'border-muted-foreground/50 border border-dashed' },
+};
+
+/** Ce que la légende du calendrier explique : les états qu'une couleur seule ne dit pas. */
+export const LEGENDE: EtatAffiche[] = ['fait', 'a_faire', 'a_venir', 'saute_non_declare', 'saute_declare'];

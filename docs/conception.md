@@ -66,8 +66,11 @@ engagements:
    repousser est libre ; seul le plafond de sommeil s'applique. L'avancer ou en ajouter un reste
    libre dans les deux cas.
 3. **Comment sait-on qu'il est fait ?** `verification` (facultatif) : l'engagement est **vérifié**
-   par une mesure du type donné le jour même (§3.8). Types connus : `sommeil`, `seance` ; un autre
-   type est refusé. Sans ce champ (ex. `cours`), l'engagement n'est jamais vérifié. Le moteur ne
+   par une mesure du type donné le jour même (§3.8). Types connus : `sommeil`, `seance`, `coche` ; un
+   autre type est refusé. `coche` (12/12) s'écrit avec une étiquette,
+   `verification: { mesure: coche, etiquette: maths }` : l'engagement est fait quand une tâche
+   Todoist portant cette étiquette est cochée ce jour-là (occurrence d'une récurrente comprise).
+   `etiquette` sans `coche`, ou `coche` sans `etiquette` : refusé. Sans ce champ (ex. `cours`), l'engagement n'est jamais vérifié. Le moteur ne
    connaît aucune source : ce sont les adaptateurs de l'API (§4.4) qui rangent les mesures par type.
 - Tout engagement peut être retiré, et décalé s'il a une heure (ou pour lui en donner une).
   `annulable` et `decalable` n'existent plus : la config qui les porte est refusée avec un message
@@ -288,6 +291,18 @@ défaut vrai), `retire` (date, engagement), `decale` (date, engagement, nouvelle
 engagement sans heure, `preparation` facultative, défaut celle de la config, sinon 30 min),
 `coucher` (nuit, nouvelle heure de coucher), `avancer_coucher` (nuit, heure = maintenant :
 « je vais dormir »). Retirer ou décaler un engagement absent ce jour-là est refusé.
+- **Ajout sans heure** (12/12) : `ajoute` sans `heure` ni `reveil` est accepté par l'API si le
+  libellé est un engagement de la configuration (il ne fixe pas le réveil, mais sa preuve est due ce
+  jour-là : maths, planning) ; refusé pour un libellé libre. Un engagement ajouté qui porte le nom
+  d'un engagement de la configuration en garde le nom affiché (« Salle », pas « salle »).
+- **Déplacement** (12/12) : l'API accepte `type: deplace` (`date`, `vers`, `engagement`, `heure`
+  facultative) sur `/v1/exceptions/prix` et `/v1/exceptions`. Ce n'est pas un type du moteur : l'API
+  le traduit en deux exceptions liées, `retire` marquée `vers` puis `ajoute` marquée `de`
+  (préparation de la configuration, caractère facultatif conservé). L'ajout est jugé une fois le
+  retrait appliqué ; la réponse porte `prix` (retrait) et `prix_ajout`. Les deux sont écrites dans le
+  même lot, ou aucune (un refus de l'ajout n'écrit pas le retrait) ; la même raison sert aux deux.
+  Refusé d'emblée (400) : même jour, engagement déjà prévu le jour d'arrivée, engagement sans heure
+  absent de la configuration. `retire` avec `vers` ne s'écrit que par ce chemin (§3.8).
 - **Resserrer ou desserrer se juge sur l'effet** (revue du 01/11). Chaque nuit touchée est
   comparée avant / après : de la nuit courante à la nuit de l'exception + 7 (fenêtre de
   régularité des levers : retirer un engagement de jeudi peut reculer le lever de demain, donc le
@@ -433,9 +448,20 @@ plus ceux qu'une exception `retire` a enlevés ce jour-là) → `{ date, engagem
 3. sinon `saute_declare` si une exception `retire` le concernait ce jour-là ;
 4. sinon `saute_non_declare` si D est passé (date locale de maintenant > D) ;
 5. sinon `a_faire`.
-Un engagement sans heure (`heure: libre`) reste vérifiable. `facultatif_non_fait` n'est jamais
-compté parmi les sautés. Une exception `ajoute` n'est jamais
-vérifiée (pas de champ `verification`).
+Une mesure `coche` porte ses `etiquettes` : elle ne compte que pour l'engagement qui déclare l'une
+d'elles. L'API les tire du journal Todoist (`item:completed`, étiquettes notées dans l'événement, à
+défaut celles de la tâche connue) et ne garde dans `mesures` (source `todoist`, clé
+`tâche@instant`) que celles qu'un engagement suit (`etiquettesVerifiees`). La coche compte pour le
+jour où elle est faite, quelle que soit l'échéance de l'occurrence cochée.
+Un engagement sans heure (`heure: libre`, ou déclaré sans heure) reste vérifiable. `facultatif_non_fait` n'est jamais
+compté parmi les sautés. Une exception `ajoute` à libellé libre n'est jamais vérifiée (pas de champ
+`verification`) ; si son libellé est un engagement de la configuration, elle l'est comme lui, et son
+caractère facultatif est celui de l'exception.
+Engagement retiré (12/12, `retraitsDuJour`) : seul compte l'état en fin de journée. Retiré puis
+rajouté le même jour, il est de nouveau dû (plus de `saute_declare`). Retiré par un déplacement
+(`retire` marquée `vers`, §3.4), il n'est plus dû ce jour-là et n'apparaît pas dans le résultat (ni
+sauté, ni retiré) : il est dû à son jour d'arrivée. Une mesure le jour d'origine compte quand même
+(`fait`).
 
 ## 4. L'API
 
@@ -473,8 +499,9 @@ désactivé. En local, un seul hôte sert tout. Détails, routes par hôte et mi
 | POST | `/v1/sessions/:id/apps` | interface, appareil | ajouter une app (gratuit) : `{ app }` ou `{ apps: [id] }`, groupes acceptés |
 | POST | `/v1/sessions/:id/reponse` | interface, appareil | `{ question_id, reponse: continue \| arrete }` |
 | POST | `/v1/sessions/:id/fermer` | interface, appareil | fermer |
-| POST | `/v1/exceptions/prix` | interface | aperçu, sans rien enregistrer |
+| POST | `/v1/exceptions/prix` | interface | aperçu, sans rien enregistrer ; `type: deplace` : `prix` et `prix_ajout` (§3.4) |
 | POST | `/v1/exceptions` | interface | enregistrer (mêmes règles) |
+| GET | `/v1/engagements?mois=AAAA-MM` | interface | page Engagements (12/12) : le mois en semaines entières (du lundi qui précède le 1er au dimanche qui suit le dernier jour). Par jour : `modifiable` (faux si passé) et ses engagements `{ id, nom, heure, obligatoire, origine, verifiable, etat, deplace_de }`. `etat` : un statut du §3.8 s'il est vérifiable, sinon `prevu`, `passe` ou `retire`. Un engagement déplacé n'est pas listé à son jour d'origine. `catalogue` : les engagements de la configuration (`heure`, `preparation_min`). Défaut : mois en cours ; 400 si le mois est illisible. |
 | POST | `/v1/config` | config | `{ yaml, commit }` : valide, enregistre une nouvelle version |
 | GET | `/v1/config/version` | tous | version active |
 | GET | `/v1/connecteurs` | interface | état de chaque connecteur (§4.4) ; 404 sur l'hôte API |

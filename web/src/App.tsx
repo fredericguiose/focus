@@ -15,6 +15,7 @@ import { type Ecran, estEcran } from '@/composants/coquille/navigation';
 import { OngletsBas } from '@/composants/coquille/OngletsBas';
 import { Accueil } from '@/ecrans/Accueil';
 import { EcranConnecteurs } from '@/ecrans/Connecteurs';
+import { EcranEngagements } from '@/ecrans/Engagements';
 import { EcranSessions } from '@/ecrans/Sessions';
 import { EcranStatut, SqueletteStatut } from '@/ecrans/Statut';
 import { FournisseurFocus, useFocus, useHeureServeur } from '@/hooks/useFocus';
@@ -76,6 +77,8 @@ function Coquille() {
             )
           ) : ecran === 'statut' ? (
             <EcranStatut />
+          ) : ecran === 'engagements' ? (
+            <EcranEngagements />
           ) : ecran === 'sessions' ? (
             <EcranSessions />
           ) : (

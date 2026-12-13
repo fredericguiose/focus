@@ -1,0 +1,183 @@
+import { DndContext, type DragEndEvent, DragOverlay, type DragStartEvent, type Modifier, PointerSensor, pointerWithin, useSensor, useSensors } from '@dnd-kit/core';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import type { JourDEngagements, ReponseEngagements } from '@/api/contrat';
+import { versErreurFocus } from '@/api/erreur';
+import { CalendrierMois, type EngagementGlisse } from '@/composants/engagements/CalendrierMois';
+import { ETATS, LEGENDE } from '@/composants/engagements/etats';
+import { FenetreGeste } from '@/composants/engagements/FenetreGeste';
+import { MoisCompact } from '@/composants/engagements/MoisCompact';
+import { Pastille } from '@/composants/engagements/Pastille';
+import { useFocus, useStatut } from '@/hooks/useFocus';
+import { useLargeur } from '@/hooks/useLargeur';
+import { type Geste, gesteAuLacher } from '@/lib/gestesEngagements';
+import { bilanDuMois, decalerMois, titreMois } from '@/lib/moisEngagements';
+import { formaterHeure } from '@/lib/temps';
+import { cn } from '@/lib/utils';
+
+/** Par engagement mesuré : jours tenus sur jours dus, ce mois-ci, jusqu'à aujourd'hui. */
+function Bilan({ reponse, sousLeTitre }: { reponse: ReponseEngagements; sousLeTitre: boolean }) {
+  const bilans = bilanDuMois(reponse);
+  if (bilans.length === 0) return null;
+  return (
+    <dl aria-label="Engagements tenus ce mois" className={cn('flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm', sousLeTitre ? 'w-full' : 'ml-auto')}>
+      {bilans.map((b) => (
+        <div key={b.id} className="flex items-baseline gap-1.5">
+          <dt className="text-muted-foreground">{b.nom}</dt>
+          <dd className={cn('font-semibold tabular-nums', b.tenus === b.attendus && 'text-succes')}>
+            {b.tenus}/{b.attendus}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Legende() {
+  return (
+    <ul aria-label="Légende" className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {LEGENDE.map((etat) => {
+        const { icone: Icone, pastille, libelle } = ETATS[etat];
+        return (
+          <li key={etat} className="flex items-center gap-1.5">
+            <span className={cn('flex size-4 items-center justify-center rounded', pastille)}>
+              <Icone className="size-2.5" strokeWidth={3} aria-hidden />
+            </span>
+            {libelle}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** La pastille qu'on glisse reste centrée sous le pointeur, où qu'on l'ait attrapée. */
+const sousLePointeur: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
+  if (!draggingNodeRect || !(activatorEvent instanceof PointerEvent)) return transform;
+  return {
+    ...transform,
+    x: transform.x + activatorEvent.clientX - draggingNodeRect.left - draggingNodeRect.width / 2,
+    y: transform.y + activatorEvent.clientY - draggingNodeRect.top - draggingNodeRect.height / 2,
+  };
+};
+
+/** Largeur de page (px) à partir de laquelle le calendrier remplace le mois compact. */
+const LARGEUR_DU_CALENDRIER = 700;
+
+export function EcranEngagements() {
+  const { api } = useFocus();
+  const fuseau = useStatut().journee.fuseau;
+  // Sous cette largeur, une case du calendrier ne tient plus un nom d'engagement : mois compact.
+  const [mesurer, largeur] = useLargeur<HTMLDivElement>();
+  const compact = largeur !== null && largeur < LARGEUR_DU_CALENDRIER;
+  /** Mois demandé ; indéfini : le mois en cours. */
+  const [mois, setMois] = useState<string | undefined>(undefined);
+  const [reponse, setReponse] = useState<ReponseEngagements | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [relecture, setRelecture] = useState(0);
+  const [glisse, setGlisse] = useState<EngagementGlisse | null>(null);
+  const [geste, setGeste] = useState<Geste | null>(null);
+
+  useEffect(() => {
+    // Deux mois demandés coup sur coup : seule la dernière réponse compte.
+    let perimee = false;
+    api.engagements(mois).then(
+      (r) => {
+        if (perimee) return;
+        setReponse(r);
+        setErreur(null);
+      },
+      (e: unknown) => {
+        if (!perimee) setErreur(versErreurFocus(e).message);
+      },
+    );
+    return () => {
+      perimee = true;
+    };
+  }, [api, mois, relecture]);
+
+  // 6 px avant de glisser : un clic simple ouvre la fiche de l'engagement. Le jour visé est celui
+  // sous le pointeur (pointerWithin), pas celui que la pastille recouvre le plus.
+  const capteurs = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const auDebut = (e: DragStartEvent) => setGlisse((e.active.data.current as EngagementGlisse | undefined) ?? null);
+  const aLaFin = (e: DragEndEvent) => {
+    const source = e.active.data.current as EngagementGlisse | undefined;
+    const cible = e.over?.data.current as JourDEngagements | undefined;
+    setGlisse(null);
+    const deplacement = source && cible ? gesteAuLacher(source, cible) : null;
+    if (deplacement) setGeste(deplacement);
+  };
+
+  const affiche = mois ?? reponse?.mois;
+  const enCours = reponse?.aujourdhui.slice(0, 7);
+  const enAttente = reponse !== null && mois !== undefined && reponse.mois !== mois;
+
+  return (
+    <div ref={mesurer} className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h2 className={cn('text-xl font-semibold tracking-tight', !compact && 'min-w-44')}>{affiche ? titreMois(affiche) : <Skeleton className="h-7 w-40" />}</h2>
+        <div className={cn('flex items-center gap-1', compact && 'ml-auto')}>
+          <Button variant="outline" size="icon-sm" aria-label="Mois précédent" disabled={!affiche} onClick={() => affiche && setMois(decalerMois(affiche, -1))}>
+            <ChevronLeft />
+          </Button>
+          <Button variant="outline" size="icon-sm" aria-label="Mois suivant" disabled={!affiche} onClick={() => affiche && setMois(decalerMois(affiche, 1))}>
+            <ChevronRight />
+          </Button>
+          {affiche && enCours && affiche !== enCours ? (
+            <Button variant="ghost" size="sm" onClick={() => setMois(undefined)}>
+              Aujourd’hui
+            </Button>
+          ) : null}
+        </div>
+        {reponse && !enAttente ? <Bilan reponse={reponse} sousLeTitre={compact} /> : null}
+      </div>
+
+      {erreur ? (
+        <Alert variant="destructive">
+          <AlertDescription>{erreur}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {reponse ? (
+        <DndContext sensors={capteurs} collisionDetection={pointerWithin} modifiers={[sousLePointeur]} onDragStart={auDebut} onDragEnd={aLaFin} onDragCancel={() => setGlisse(null)}>
+          <div key={reponse.mois} className={cn('animate-in fade-in-0 transition-opacity duration-200', enAttente && 'pointer-events-none opacity-50')}>
+            {compact ? (
+              <MoisCompact reponse={reponse} fuseau={fuseau} glisse={glisse} surGeste={setGeste} />
+            ) : (
+              <CalendrierMois reponse={reponse} fuseau={fuseau} glisse={glisse} surGeste={setGeste} />
+            )}
+          </div>
+          <DragOverlay dropAnimation={null}>
+            {glisse ? (
+              <Pastille
+                nom={glisse.engagement.nom}
+                heure={glisse.engagement.heure ? formaterHeure(glisse.engagement.heure, fuseau) : null}
+                etat="a_venir"
+                tabIndex={-1}
+                className="ring-border w-36 cursor-grabbing shadow-lg ring-1"
+              />
+            ) : null}
+          </DragOverlay>
+        </DndContext>
+      ) : erreur ? null : (
+        <Skeleton className="h-80 rounded-xl md:h-[40rem]" />
+      )}
+
+      {reponse && !compact ? <Legende /> : null}
+
+      <FenetreGeste
+        geste={geste}
+        catalogue={reponse?.catalogue ?? []}
+        fuseau={fuseau}
+        surTermine={(fait) => {
+          setGeste(null);
+          if (fait) setRelecture((n) => n + 1);
+        }}
+      />
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import type { ApiFocus, AppBloquee, ReponseConnecteurs, StatutAppareil } from './contrat';
+import type { ApiFocus, AppBloquee, CorpsDeplacement, ReponseConnecteurs, ReponseEngagements, StatutAppareil } from './contrat';
 import { ErreurFocus, estCorpsErreur } from './erreur';
 import {
   type PrixFil,
@@ -23,6 +23,11 @@ type Methode = 'GET' | 'POST';
  * `jeton` null : pas d'en-tête Authorization ; l'API identifie alors l'utilisateur par le cookie
  * Cloudflare Access (en ligne) ou par l'utilisateur local (essai local).
  */
+/** L'API lit un corps à plat : `type: 'deplace'`, les champs du déplacement, puis `raison`. */
+function deplacementVersFil({ friction, ...champs }: CorpsDeplacement): Record<string, unknown> {
+  return { type: 'deplace', ...champs, ...(friction?.raison !== undefined ? { raison: friction.raison } : {}) };
+}
+
 export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof fetch = fetch): ApiFocus {
   async function requete<T>(methode: Methode, chemin: string, corps?: unknown): Promise<T> {
     const entetes: Record<string, string> = jeton ? { Authorization: `Bearer ${jeton}` } : {};
@@ -114,6 +119,14 @@ export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof 
     enregistrerException: async (corps) => {
       await requete('POST', '/v1/exceptions', corpsExceptionVersFil(corps));
     },
+    prixDeplacement: async (corps) => {
+      const r = await requete<{ prix: PrixFil; prix_ajout: PrixFil }>('POST', '/v1/exceptions/prix', deplacementVersFil(corps));
+      return { retrait: prixDepuisFil(r.prix), ajout: prixDepuisFil(r.prix_ajout) };
+    },
+    deplacer: async (corps) => {
+      await requete('POST', '/v1/exceptions', deplacementVersFil(corps));
+    },
+    engagements: (mois) => requete<ReponseEngagements>('GET', `/v1/engagements${mois ? `?mois=${id(mois)}` : ''}`),
     connecteurs: () => requete<ReponseConnecteurs>('GET', '/v1/connecteurs'),
     connecterGoogle: () => requete<{ url: string }>('POST', '/v1/connecteurs/google/connecter'),
     deconnecterGoogle: () => requete<{ revoque: boolean }>('POST', '/v1/connecteurs/google/deconnecter'),

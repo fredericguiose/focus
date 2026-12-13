@@ -1,3 +1,4 @@
+import { moisDesEngagements } from './engagements';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { gardeAcces, horsHoteApi } from './acces';
 import { enregistrerActivite } from './activite';
@@ -108,6 +109,10 @@ export function creerApp(deps: Dependances) {
   // jeton d'appareil (jeton « claude_code »). Même calcul et même cache que /v1/statut.
   app.get('/v1/aiguillage', interfaceOuAppareil, async (c) => c.json(aiguillage(await statut(deps, c.env.DB, c.get('jeton')))));
   app.get('/v1/taches', interfaceOuAppareil, async (c) => c.json(await tachesEligibles(deps, c.env.DB, c.get('jeton'))));
+
+  app.get('/v1/engagements', ...interfaceSeule, async (c) =>
+    c.json(await moisDesEngagements(deps, c.env.DB, c.get('jeton'), c.req.query('mois'))),
+  );
 
   app.get('/v1/blocage', interfaceOuAppareil, async (c) =>
     c.json(
