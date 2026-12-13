@@ -32,6 +32,7 @@ import type {
   RegulariteLevers,
   RepetitionAffichee,
   ReponseEngagements,
+  SessionPassee,
   Suivi,
   ReponseStatut,
   ReponseTaches,
@@ -318,6 +319,22 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
     { id: 't4', nom: "Préparer l'exposé d'histoire", priorite: 'p4', creeeLe: debut - 24 * 60 * MINUTE },
   ];
   let sessions: SessionInterne[] = [];
+  /** Sessions finies pendant la démonstration, pour l'historique. */
+  const finies: SessionPassee[] = [];
+  const passee = (s: SessionOuverte, t: number, motif: SessionPassee['motif_fin'], raison: string | null): SessionPassee => ({
+    id: s.id,
+    type: 'travail',
+    tache: s.tache,
+    appareil: s.appareil,
+    apps: s.apps.map((id) => ({ id, nom: CATALOGUE[id]?.nom ?? id })),
+    ouverte_le: s.ouverte_le,
+    fermee_le: motif === null ? null : versInstant(t),
+    motif_fin: motif,
+    raison,
+    duree_min: Math.max(0, Math.round((t - Date.parse(s.ouverte_le)) / MINUTE)),
+  });
+  /** Raison donnée à l'ouverture de chaque session ouverte. */
+  const raisons = new Map<string, string>();
   const continues = new Map<string, number>();
   let compteur = 0;
 
@@ -1439,6 +1456,7 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
         // Comme l'API réelle : la question est créée tout de suite, avec un posee_a futur.
         poserQuestion(nouvelle, t + INTERVALLE_QUESTION_SIMULE_S * 1000);
         sessions.push(nouvelle);
+        if (corps.raison?.trim()) raisons.set(nouvelle.session.id, corps.raison.trim());
       }),
 
     ajouterApp: (sessionId, app) =>
@@ -1482,7 +1500,49 @@ export function creerApiSimulee(options: OptionsSimulation = {}): ApiFocus {
       servir(() => {
         avancer(maintenant());
         const s = trouverSession(sessionId);
+        finies.push(passee(s.session, maintenant(), 'fermee', raisons.get(s.session.id) ?? null));
         sessions = sessions.filter((x) => x !== s);
+      }),
+
+    historiqueSessions: (jours = 7) =>
+      servir(() => {
+        const t = maintenant();
+        const aujourdhui = dateLocale(t, fuseau);
+        const depuis = ajouterJours(aujourdhui, -(jours - 1));
+        const hier = ajouterJours(aujourdhui, -1);
+        // Deux sessions fictives la veille, pour que l'historique ne soit pas vide en démonstration.
+        const veille: SessionPassee[] = jours < 2 ? [] : [
+          {
+            id: 's_hier_1', type: 'travail', tache: { id: 't1', nom: 'Exercices de probabilités' }, appareil: APPAREIL_PRINCIPAL,
+            apps: [{ id: 'claude_ai', nom: CATALOGUE.claude_ai?.nom ?? 'Claude' }],
+            ouverte_le: versInstant(instantLocal(hier, '16:10', fuseau)), fermee_le: versInstant(instantLocal(hier, '16:52', fuseau)),
+            motif_fin: 'tache_terminee', raison: 'Vérifier ma démarche sur les exercices 3 et 5.', duree_min: 42,
+          },
+          {
+            id: 's_hier_2', type: 'travail', tache: { id: 't4', nom: "Préparer l'exposé d'histoire" }, appareil: APPAREIL_PRINCIPAL,
+            apps: [{ id: 'youtube', nom: CATALOGUE.youtube?.nom ?? 'YouTube' }],
+            ouverte_le: versInstant(instantLocal(hier, '17:30', fuseau)), fermee_le: versInstant(instantLocal(hier, '17:49', fuseau)),
+            motif_fin: 'sans_reponse', raison: 'Regarder le documentaire cité dans le sujet.', duree_min: 19,
+          },
+        ];
+        const toutes = [...veille, ...finies, ...sessions.map((s) => passee(s.session, t, null, raisons.get(s.session.id) ?? null))];
+        const parJour = new Map<DateLocale, SessionPassee[]>();
+        for (const s of toutes) {
+          const jour = dateLocale(Date.parse(s.ouverte_le), fuseau);
+          if (jour < depuis) continue;
+          parJour.set(jour, [...(parJour.get(jour) ?? []), s]);
+        }
+        return {
+          fuseau,
+          depuis,
+          jours: [...parJour.entries()]
+            .sort(([a], [b]) => (a < b ? 1 : -1))
+            .map(([date, liste]) => ({
+              date,
+              total_min: liste.reduce((total, s) => total + s.duree_min, 0),
+              sessions: [...liste].sort((a, b) => (a.ouverte_le < b.ouverte_le ? 1 : -1)),
+            })),
+        };
       }),
 
     prixException: (corps: CorpsException) => servir(() => calculerPrix(normaliser(corps.demande), maintenant(), corps.friction)),

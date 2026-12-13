@@ -10,11 +10,11 @@ import { invaliderTout } from './cache';
 import { recevoirConfig, versionActive } from './config';
 import { adresseRetour, connecterGoogle, deconnecterGoogle, etatConnecteurs, retourGoogle } from './connecteurs';
 import type { Dependances, EnvApp } from './env';
-import { ErreurApi, repondreErreur } from './erreurs';
+import { ErreurApi, repondreErreur, requeteInvalide } from './erreurs';
 import { enregistrerAccuse, enregistrerEvenements } from './evenements';
 import { apercuException, enregistrerException } from './exceptions';
 import { planningAppareil, raisonDuBlocage, statut, tachesEligibles } from './planning';
-import { ajouterApps, fermerSession, ouvrirSession, repondreQuestion } from './sessions';
+import { ajouterApps, fermerSession, HISTORIQUE_JOURS_MAX, historiqueDesSessions, ouvrirSession, repondreQuestion } from './sessions';
 import { CHEMINS_PUBLICS, pagePublique } from './pages-publiques';
 import { lireCorps } from './validation';
 
@@ -131,6 +131,16 @@ export function creerApp(deps: Dependances) {
   app.post('/v1/sessions', interfaceOuAppareil, async (c) =>
     c.json({ session: await ouvrirSession(deps, c.env.DB, c.get('jeton'), await lireCorps(c)) }, 201),
   );
+
+  // 12/12 : historique par jour (page Sessions). `jours` : 1 à 60, 7 par défaut.
+  app.get('/v1/sessions/historique', interfaceOuAppareil, async (c) => {
+    const demande = c.req.query('jours');
+    const jours = demande === undefined ? 7 : Number(demande);
+    if (!Number.isInteger(jours) || jours < 1 || jours > HISTORIQUE_JOURS_MAX) {
+      throw requeteInvalide(`Paramètre « jours » : entier de 1 à ${HISTORIQUE_JOURS_MAX}.`, { champ: 'jours' });
+    }
+    return c.json(await historiqueDesSessions(deps, c.env.DB, c.get('jeton'), jours));
+  });
 
   app.post('/v1/sessions/:id/apps', interfaceOuAppareil, async (c) =>
     c.json({ session: await ajouterApps(deps, c.env.DB, c.get('jeton'), c.req.param('id'), await lireCorps(c)) }),

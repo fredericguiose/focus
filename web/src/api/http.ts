@@ -1,4 +1,4 @@
-import type { ApiFocus, AppBloquee, CorpsDecalageSuite, CorpsDeplacement, ReponseConnecteurs, ReponseEngagements, StatutAppareil } from './contrat';
+import type { ApiFocus, AppBloquee, CorpsDecalageSuite, CorpsDeplacement, ReponseConnecteurs, ReponseEngagements, ReponseHistorique, StatutAppareil } from './contrat';
 import { ErreurFocus, estCorpsErreur } from './erreur';
 import { prixNet } from './prix';
 import {
@@ -157,6 +157,7 @@ export function creerApiHttp(jeton: string | null, base = '', recuperer: typeof 
       await requete('POST', '/v1/exceptions', decalageSuiteVersFil(corps));
     },
     engagements: (mois) => requete<ReponseEngagements>('GET', `/v1/engagements${mois ? `?mois=${id(mois)}` : ''}`),
+    historiqueSessions: (jours = 7) => requete<ReponseHistorique>('GET', `/v1/sessions/historique?jours=${jours}`),
     choisirIcone: async (engagement, icone) => {
       await requete('POST', '/v1/engagements/icone', { engagement, icone });
     },

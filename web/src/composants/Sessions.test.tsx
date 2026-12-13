@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { creerApiSimulee } from '@/api/simule';
@@ -158,5 +158,36 @@ describe('soirée libre', () => {
     expect(screen.getByText("PC Linux : rien n'est bloqué en ce moment")).toBeTruthy();
     expect(screen.getByText('PC Windows : aucun compte de travail sur ce PC')).toBeTruthy();
     expect(screen.getAllByRole<HTMLButtonElement>('button', { name: /Ouvrir une session/, hidden: true }).every((b) => b.disabled)).toBe(true);
+  });
+});
+
+describe('historique des sessions (12/12)', () => {
+  it('par jour, avec la raison donnée à l’ouverture ; la session en cours y figure ; le mois sur demande', async () => {
+    vi.setSystemTime(new Date('2026-11-03T14:00:00Z'));
+    const api = creerApiSimulee({ fuseau: 'Europe/Paris', phase: 'soiree' });
+    const lire = vi.spyOn(api, 'historiqueSessions');
+    await rendreAvecFocus(<EcranSessions />, api);
+    await vider(); // l'historique se lit après le premier affichage
+    // La question de la session en cours s'ouvre d'elle-même et masque la page aux lecteurs d'écran : `hidden`.
+    const hier = screen.getByRole('region', { name: 'Hier', hidden: true });
+    expect(hier.textContent).toContain('Exercices de probabilités');
+    expect(hier.textContent).toContain('« Vérifier ma démarche sur les exercices 3 et 5. »');
+    expect(hier.textContent).toContain('16:10 → 16:52 · 42 min');
+    expect(within(hier).getByText('sans réponse à la question')).toBeTruthy();
+    expect(within(hier).getByText('1 h 01')).toBeTruthy();
+    expect(lire).toHaveBeenLastCalledWith(7);
+    // La session en cours figure dans la journée d'aujourd'hui.
+    expect(screen.getByRole('region', { name: "Aujourd'hui", hidden: true }).textContent).toContain('en cours');
+    fireEvent.click(screen.getByRole('button', { name: 'Voir les 30 derniers jours', hidden: true }));
+    await vider();
+    expect(lire).toHaveBeenLastCalledWith(30);
+    expect(screen.queryByRole('button', { name: 'Voir les 30 derniers jours', hidden: true })).toBeNull();
+  });
+
+  it('n’affiche plus le temps ni le plafond de Claude Code', async () => {
+    vi.setSystemTime(new Date('2026-11-03T14:00:00Z'));
+    await rendreAvecFocus(<EcranSessions />, creerApiSimulee({ fuseau: 'Europe/Paris', phase: 'soiree' }));
+    expect(screen.queryByText(/Claude Code/)).toBeNull();
+    expect(screen.queryByText(/Plafond propre/)).toBeNull();
   });
 });

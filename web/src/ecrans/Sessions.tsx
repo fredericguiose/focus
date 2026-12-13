@@ -10,12 +10,12 @@ import { EnTeteEcran } from '@/composants/EnTeteEcran';
 import { FenetreAdaptative } from '@/composants/FenetreAdaptative';
 import { Indicateur } from '@/composants/statut/Indicateur';
 import { OuvrirSession } from '@/composants/OuvrirSession';
+import { Historique } from '@/composants/sessions/Historique';
 import type { ReponseStatut } from '@/api/contrat';
 import { useHeureServeur, useStatut } from '@/hooks/useFocus';
 import { motifsSansSession } from '@/lib/appareils';
 import { infoMode, raisonLisible } from '@/lib/modes';
 import { appareilPrincipal } from '@/lib/parcours';
-import { PlafondsApps } from '@/composants/statut/PlafondsApps';
 import { formaterDuree, formaterHeureRelative } from '@/lib/temps';
 
 /** Pourquoi aucune session ne peut s'ouvrir (null si un appareil le peut), avec le motif de chaque appareil. */
@@ -87,7 +87,6 @@ export function EcranSessions() {
                 <div className="grid w-full gap-1.5">
                   <Progress value={Math.min(100, (cumul.cumul_min / cumul.plafond_min) * 100)} aria-label="Cumul des sessions du jour" />
                   <span>plafond {formaterDuree(cumul.plafond_min)}</span>
-                  <PlafondsApps plafonds={cumul.par_app} />
                 </div>
               ) : undefined
             }
@@ -121,6 +120,9 @@ export function EcranSessions() {
           ))}
         </div>
       )}
+
+      {/* Relu quand une session s'ouvre ou se ferme. */}
+      <Historique cle={sessions.map((s) => s.id).join(',')} />
 
       <FenetreAdaptative
         ouverte={ouverture}

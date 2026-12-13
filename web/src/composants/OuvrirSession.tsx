@@ -19,7 +19,7 @@ import { libelleAppareil } from '@/lib/appareils';
 import { basculerGroupe, etatGroupe, type GroupeAffiche, regrouperApps } from '@/lib/groupes';
 import { phrase } from '@/lib/texte';
 import { raisonSessionMin, tacheEligible } from '@/lib/attente';
-import { formaterDuree, formaterHeure } from '@/lib/temps';
+import { formaterHeure } from '@/lib/temps';
 import { cn } from '@/lib/utils';
 import { ErreurAffichee } from './ErreurAffichee';
 
@@ -138,18 +138,13 @@ function ChoixApps({
   surChoix: (a: string[]) => void;
 }) {
   const r = regrouperApps(apps, groupes);
-  const plafonds = useStatut().sessions_du_jour?.par_app ?? [];
-  const descriptionApp = (id: string) => {
-    const p = plafonds.find((x) => x.app === id);
-    return p ? `Plafond propre · ${formaterDuree(p.plafond_min)}` : 'App seule';
-  };
   return (
     <div className="grid gap-2">
       {r.groupes.map((g) => (
         <Groupe key={g.id} groupe={g} choisies={choisies} surChoix={surChoix} />
       ))}
       {r.seules.map((a) => (
-        <LigneApp key={a.id} app={a} description={descriptionApp(a.id)} choisies={choisies} surChoix={surChoix} />
+        <LigneApp key={a.id} app={a} description="App seule" choisies={choisies} surChoix={surChoix} />
       ))}
     </div>
   );

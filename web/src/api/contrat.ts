@@ -601,6 +601,29 @@ export interface ReponseConnecteurs {
   connecteurs: EtatConnecteur[];
 }
 
+/** Une session de l'historique (12/12), ouverte ou finie. */
+export interface SessionPassee {
+  id: string;
+  type: string;
+  tache: { id: string; nom: string } | null;
+  appareil: string;
+  apps: { id: string; nom: string }[];
+  ouverte_le: Instant;
+  fermee_le: Instant | null;
+  /** Comment elle a fini ; null tant qu'elle est ouverte. */
+  motif_fin: 'fermee' | 'arretee' | 'sans_reponse' | 'tache_terminee' | null;
+  /** Pourquoi elle a été ouverte, en ses mots ; null si aucune raison n'a été donnée. */
+  raison: string | null;
+  duree_min: number;
+}
+
+/** GET /v1/sessions/historique : les sessions par jour, du plus récent au plus ancien. */
+export interface ReponseHistorique {
+  fuseau: string;
+  depuis: DateLocale;
+  jours: { date: DateLocale; total_min: number; sessions: SessionPassee[] }[];
+}
+
 export interface ApiFocus {
   statut(): Promise<ReponseStatut>;
   /** POST /v1/actualiser : synchro Todoist forcée côté serveur, cache effacé, statut frais. */
@@ -623,6 +646,8 @@ export interface ApiFocus {
   engagements(mois?: string): Promise<ReponseEngagements>;
   /** L'icône d'un engagement (réglage d'affichage, sans effet sur les règles) ; null : aucune. */
   choisirIcone(engagement: string, icone: string | null): Promise<void>;
+  /** Historique des sessions des `jours` derniers jours (7 par défaut). */
+  historiqueSessions(jours?: number): Promise<ReponseHistorique>;
   connecteurs(): Promise<ReponseConnecteurs>;
   /** URL d'autorisation Google, où envoyer le navigateur. */
   connecterGoogle(): Promise<{ url: string }>;

@@ -4,10 +4,10 @@ import { RAISON_SESSION_MAX } from '../../core/src/config';
 import type { Config, Contexte, Instant, Journee, Moteur, Tache } from '../../core/src/types';
 import { cumulTempsActifS } from './activite';
 import { instructionsInvalider } from './cache';
-import { chargerContexte, nouvelIdentifiant } from './contexte';
+import { chargerConfigActive, chargerContexte, nouvelIdentifiant } from './contexte';
 import type { Dependances, JetonAuthentifie } from './env';
 import { ErreurApi, requeteInvalide } from './erreurs';
-import { decaler, heureLocale, ms, versInstant } from './temps';
+import { ajouterJours, dateLocale, debutJourLocal, decaler, heureLocale, ms, versInstant } from './temps';
 import { type Corps, listeDeTextes, texte, texteFacultatif } from './validation';
 
 type MotifFin = 'fermee' | 'arretee' | 'sans_reponse' | 'tache_terminee' | 'mode_interdit' | 'plafond_atteint';
@@ -619,6 +619,52 @@ export async function fermerSession(deps: Dependances, db: D1Database, jeton: Je
 }
 
 /** Sessions encore ouvertes, après fermeture des échues ; filtrées par appareil si demandé. */
+/** Jours d'historique qu'une lecture peut demander. */
+export const HISTORIQUE_JOURS_MAX = 60;
+
+/**
+ * Historique des sessions par jour (12/12, spec des écrans §4), du plus récent au plus ancien :
+ * la tâche, les apps par leur nom, l'heure d'ouverture et de fin, le motif de fin et la raison
+ * donnée à l'ouverture. Le jour est la date locale de l'ouverture (fuseau de la routine par défaut).
+ */
+export async function historiqueDesSessions(deps: Dependances, db: D1Database, jeton: JetonAuthentifie, jours: number) {
+  const maintenant = deps.maintenant();
+  const actif = await chargerConfigActive(db, jeton.utilisateur);
+  if (!actif) throw new ErreurApi(409, 'config_absente', 'Aucune configuration active.');
+  const { config } = actif;
+  const fuseau = config.routines[config.routineParDefaut]!.fuseau;
+  const aujourdhui = dateLocale(maintenant, fuseau);
+  const depuis = ajouterJours(aujourdhui, -(jours - 1));
+  const sessions = await chargerSessions(db, jeton.utilisateur, 's.ouverte_le >= ?', [versInstant(debutJourLocal(depuis, fuseau))]);
+  const parJour = new Map<string, ReturnType<typeof ligne>[]>();
+  function ligne(s: SessionChargee) {
+    const fin = s.session.fermee_le ?? versInstant(maintenant);
+    return {
+      id: s.session.id,
+      type: s.session.type,
+      tache: s.session.tache_id ? { id: s.session.tache_id, nom: s.session.tache_nom ?? '' } : null,
+      appareil: s.session.appareil,
+      apps: (JSON.parse(s.session.apps) as string[]).map((id) => ({ id, nom: config.apps[id]?.nom ?? id })),
+      ouverte_le: s.session.ouverte_le,
+      fermee_le: s.session.fermee_le,
+      motif_fin: s.session.motif_fin,
+      raison: s.session.raison ?? null,
+      duree_min: Math.max(0, Math.round((Date.parse(fin) - Date.parse(s.session.ouverte_le)) / 60_000)),
+    };
+  }
+  for (const s of sessions) {
+    const jour = dateLocale(new Date(s.session.ouverte_le), fuseau);
+    parJour.set(jour, [...(parJour.get(jour) ?? []), ligne(s)]);
+  }
+  return {
+    fuseau,
+    depuis,
+    jours: [...parJour.entries()]
+      .sort(([a], [b]) => (a < b ? 1 : -1))
+      .map(([date, liste]) => ({ date, total_min: liste.reduce((t, l) => t + l.duree_min, 0), sessions: liste.reverse() })),
+  };
+}
+
 export async function sessionsOuvertes(db: D1Database, moteur: Moteur, utilisateur: string, contexte: Contexte, maintenant: Date, appareil?: string) {
   const { restantes, fins } = await cloturerEchues(db, moteur, contexte, utilisateur, maintenant);
   return restantes
